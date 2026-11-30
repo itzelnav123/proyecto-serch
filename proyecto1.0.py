@@ -64,12 +64,9 @@ CREATE TABLE alumnos (
     id_alumno INT AUTO_INCREMENT PRIMARY KEY,
     matricula VARCHAR(30) UNIQUE NOT NULL,
     nombre_completo VARCHAR(150) NOT NULL,
-    id_grupo INT NOT NULL,
-    tutor_nombre VARCHAR(150),
-    tutor_telefono VARCHAR(20),
-    FOREIGN KEY (id_grupo) REFERENCES grupos(id_grupo)
-        ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB;
+    id_grupo INT NOT NULL);
+
+   
 
 INSERT INTO grupos (grado, grupo, turno, ciclo_escolar)
 VALUES
@@ -84,12 +81,9 @@ CREATE TABLE asistencia (
     id_asistencia INT AUTO_INCREMENT PRIMARY KEY,
     id_alumno INT NOT NULL,
     fecha DATE NOT NULL,
-    estado ENUM('Presente', 'Falta', 'Retardo', 'Justificado') NOT NULL,
-    observaciones TEXT,
-    FOREIGN KEY (id_alumno) REFERENCES alumnos(id_alumno)
-        ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB;
-
+    estado ENUM('Presente', 'Falta', 'Retardo', 'Justificado') NOT NULL);
+    
+   
 CREATE TABLE justificantes (
     id_justificante INT AUTO_INCREMENT PRIMARY KEY,
     id_alumno INT NOT NULL,
@@ -1011,38 +1005,7 @@ def abrir_docente(grupo_docente=None, nombre_docente="Docente"):
             "tarjeta": C("tarjeta"), "texto": C("texto"), "borde": C("borde")
         }, alumnos)
 
-        bloque_sec = tk.Frame(panel_doc, bg=C("fondo"))
-        bloque_sec.pack(fill="x", padx=22, pady=(10, 8))
-        etiqueta(bloque_sec, "CONTROL DE ASISTENCIAS", 20, True).pack(anchor="w")
-        marco_datos = tk.Frame(panel_doc, bg=C("fondo"))
-        marco_datos.pack(fill="x", padx=22, pady=5)
-        tarjeta_controles = tk.Frame(panel_doc, bg=C("tarjeta"),
-                                     highlightbackground=C("borde"), highlightthickness=1)
-        tarjeta_controles.pack(fill="x", padx=22, pady=8)
-        fila_controles = tk.Frame(tarjeta_controles, bg=C("tarjeta"))
-        fila_controles.pack(fill="x", padx=12, pady=12)
-        fila_controles.columnconfigure(1, weight=1)
-        etiqueta(fila_controles, "Alumno:", 10, True, bg=C("tarjeta")).grid(row=0, column=0, padx=(0, 8), sticky="w")
-        entrada_nombre = ttk.Combobox(fila_controles, font=("Segoe UI", 10),
-                                      values=[a["nombre"] for a in alumnos], width=18)
-        entrada_nombre.grid(row=0, column=1, sticky="ew", padx=(0, 8))
-        boton_padre(fila_controles, "＋ Agregar alumno", agregar_alumno).grid(row=0, column=2, padx=(0, 12))
-        etiqueta(fila_controles, "Fecha:", 10, True, bg=C("tarjeta")).grid(row=0, column=3, padx=(0, 8))
-        entrada_fecha = ttk.Entry(fila_controles, font=("Segoe UI", 10), width=13)
-        entrada_fecha.insert(0, date.today().isoformat())
-        entrada_fecha.grid(row=0, column=4, padx=(0, 8))
-        boton_padre(fila_controles, "Actualizar", actualizar_tabla_checks,
-                    C("azul_claro"), C("boton_secundario_texto")).grid(row=0, column=5)
-        header_tabla = tk.Frame(panel_doc, bg=C("tabla_cabecera"), padx=8, pady=8)
-        header_tabla.pack(fill="x", padx=22, pady=(12, 0))
-        for texto, ancho, padx in [("No", 4, 0), ("Nombre", 22, 0), ("Asistió", 9, 5), ("Retardo", 9, 5), ("Falta", 8, 5), ("Justificada", 11, 5)]:
-            tk.Label(header_tabla, text=texto, bg=C("tabla_cabecera"), fg=C("texto"), font=("Segoe UI", 10, "bold"), width=ancho, anchor="w" if texto in ("No", "Nombre") else "center").pack(side="left", padx=padx)
-        frame_tabla_checks = tk.Frame(panel_doc, bg=C("tarjeta"), highlightbackground=C("borde"), highlightthickness=1)
-        frame_tabla_checks.pack(fill="both", expand=True, padx=22, pady=2)
-        marco_b = tk.Frame(panel_doc, bg=C("fondo"))
-        marco_b.pack(padx=22, pady=12, anchor="w")
-        boton_padre(marco_b, "Eliminar alumno seleccionado", eliminar_alumno, C("rojo"), "#FFFFFF").pack(side="left")
-        actualizar_tabla_checks()
+
 
 # Valentina Gutiérrez Romero y Cristóbal Granados José Francisco: Desarrollamos el selector horizontal de grupos y la sección de control de asistencia.
     def mostrar_asistencia_docente():
