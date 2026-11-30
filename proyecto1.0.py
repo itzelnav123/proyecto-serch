@@ -43,9 +43,8 @@ def conectar():
         )
 
         return None
-    # Marina Itzel Juarez Nava:elaboración del script SQL para la estructura de la base de datos.                      
+    # Valentina Gutiérrez Romero: Diseño y elaboración del script SQL para la estructura de la base de datos.                      
 ''' DROP DATABASE IF EXISTS sistema_alerta_temprana;
-
 CREATE DATABASE sistema_alerta_temprana
 CHARACTER SET utf8mb4
 COLLATE utf8mb4_unicode_ci;
@@ -64,26 +63,23 @@ CREATE TABLE alumnos (
     id_alumno INT AUTO_INCREMENT PRIMARY KEY,
     matricula VARCHAR(30) UNIQUE NOT NULL,
     nombre_completo VARCHAR(150) NOT NULL,
-    id_grupo INT NOT NULL);
-
-   
-
-INSERT INTO grupos (grado, grupo, turno, ciclo_escolar)
-VALUES
-('Primero', 'A', 'Matutino', '2026-2027'),
-('Segundo', 'A', 'Matutino', '2026-2027'),
-('Tercero', 'A', 'Matutino', '2026-2027'),
-('Cuarto', 'A', 'Matutino', '2026-2027'),
-('Quinto', 'A', 'Matutino', '2026-2027'),
-('Sexto', 'A', 'Matutino', '2026-2027');
+    id_grupo INT NOT NULL,
+    tutor_nombre VARCHAR(150),
+    tutor_telefono VARCHAR(20),
+    FOREIGN KEY (id_grupo) REFERENCES grupos(id_grupo)
+        ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB;
 
 CREATE TABLE asistencia (
     id_asistencia INT AUTO_INCREMENT PRIMARY KEY,
     id_alumno INT NOT NULL,
     fecha DATE NOT NULL,
-    estado ENUM('Presente', 'Falta', 'Retardo', 'Justificado') NOT NULL);
-    
-   
+    estado ENUM('Presente', 'Falta', 'Retardo', 'Justificado') NOT NULL,
+    observaciones TEXT,
+    FOREIGN KEY (id_alumno) REFERENCES alumnos(id_alumno)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE justificantes (
     id_justificante INT AUTO_INCREMENT PRIMARY KEY,
     id_alumno INT NOT NULL,
