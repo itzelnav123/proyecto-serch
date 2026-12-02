@@ -1011,7 +1011,6 @@ def abrir_docente(grupo_docente=None, nombre_docente="Docente"):
             "tarjeta": C("tarjeta"), "texto": C("texto"), "borde": C("borde")
         }, alumnos)
 
- 
 
 # Valentina Gutiérrez Romero y Cristóbal Granados José Francisco: Desarrollamos el selector horizontal de grupos y la sección de control de asistencia.
     def mostrar_asistencia_docente():
