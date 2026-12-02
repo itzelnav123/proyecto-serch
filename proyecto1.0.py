@@ -80,6 +80,7 @@ VALUES
 ('Quinto', 'A', 'Matutino', '2026-2027'),
 ('Sexto', 'A', 'Matutino', '2026-2027');
 
+
 CREATE TABLE asistencia (
     id_asistencia INT AUTO_INCREMENT PRIMARY KEY,
     id_alumno INT NOT NULL,
