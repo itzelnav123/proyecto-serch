@@ -303,12 +303,16 @@ def preparar_base_aplicacion():
             usuario VARCHAR(100) NOT NULL,
             clave_hash CHAR(64) NOT NULL,
             clave_visible VARCHAR(255) NULL,
-            UNIQUE KEY uq_acceso_grupo (tipo, id_grupo),
+            KEY ix_acceso_grupo (tipo, id_grupo),
             UNIQUE KEY uq_acceso_usuario (usuario)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""")
         cursor.execute("SHOW COLUMNS FROM accesos_sistema LIKE 'clave_visible'")
         if not cursor.fetchone():
             cursor.execute("ALTER TABLE accesos_sistema ADD COLUMN clave_visible VARCHAR(255) NULL")
+        # Permite registrar más de un docente en el mismo grupo.
+        cursor.execute("SHOW INDEX FROM accesos_sistema WHERE Key_name='uq_acceso_grupo'")
+        if cursor.fetchone():
+            cursor.execute("ALTER TABLE accesos_sistema DROP INDEX uq_acceso_grupo")
         conexion.commit()
                                                                                  
         cursor.execute("SELECT COUNT(*) FROM accesos_sistema WHERE tipo='director'")
@@ -641,20 +645,20 @@ def ingresar():
     try:
         cursor.execute("SELECT usuario,clave_hash FROM accesos_sistema WHERE tipo='director' LIMIT 1")
         director = cursor.fetchone()
-        if director and hash_clave(contrasena) == director["clave_hash"]:
-            USUARIO_SESION = usuario or director["usuario"]
+        if director and usuario.casefold() == director["usuario"].casefold() and hash_clave(contrasena) == director["clave_hash"]:
+            USUARIO_SESION = director["usuario"]
             ventana.withdraw()
             abrir_director()
             return
-        cursor.execute("""SELECT g.grado,g.grupo,a.clave_hash FROM accesos_sistema a
+        cursor.execute("""SELECT a.usuario,g.grado,g.grupo,a.clave_hash FROM accesos_sistema a
             JOIN grupos g ON g.id_grupo=a.id_grupo WHERE a.tipo='docente'""")
         for fila in cursor.fetchall():
-            if hash_clave(contrasena) == fila["clave_hash"]:
+            if usuario.casefold() == fila["usuario"].casefold() and hash_clave(contrasena) == fila["clave_hash"]:
                 grado = str(fila["grado"])
                 GRUPO_SESION = GRADOS_UI.get(grado, f"{grado}° {fila['grupo']}")
-                USUARIO_SESION = usuario
+                USUARIO_SESION = fila["usuario"]
                 ventana.withdraw()
-                abrir_docente(GRUPO_SESION, usuario)
+                abrir_docente(GRUPO_SESION, fila["usuario"])
                 return
         mensaje.config(text="Contraseña incorrecta.", fg=TEMAS[modo_actual]["error"])
     except mysql.connector.Error as error:
@@ -1685,7 +1689,7 @@ def abrir_director():
                     ("▣   Registro de alumnos", "registro_masivo"),
                     ("⚠   Alertas", "alertas"), ("▦   Calendario", "calendario"),
                     ("✎   Carta compromiso", "carta"),
-                     ("🔒   Contraseñas de grupo", "contrasenas")]
+                     ("🔒   Administración de usuarios", "contrasenas")]
         compacto = ventana_dir.winfo_width() < 760
         for texto, clave in opciones:
             texto_boton = texto if not compacto else texto.split("   ")[-1]
@@ -2048,100 +2052,160 @@ def abrir_director():
     # Romero Pérez Evelin Amairani y Marina Itzel Juárez Nava: crear, guardar y visualizar contraseñas desde Dirección.
     def mostrar_contrasenas():
         limpiar_panel()
-        encabezado("Contraseñas por grupo", "Crea, modifica y consulta las claves de acceso de los docentes.")
+        encabezado("Administración de usuarios",
+                   "Registra usuarios, asigna una contraseña y selecciona el grupo al que tendrán acceso.")
         tarjeta_claves = tk.Frame(panel, bg=C_DIR("tarjeta"),
                                   highlightbackground=C_DIR("borde"), highlightthickness=1)
         tarjeta_claves.pack(fill="both", expand=True, padx=22, pady=(0, 18))
-        etiqueta(tarjeta_claves,
-                 "Las contraseñas se guardan en MySQL y se comparten entre los equipos conectados al mismo servidor.",
-                 10, color=C_DIR("secundario"), bg=C_DIR("tarjeta"), wraplength=900
-                 ).pack(anchor="w", padx=16, pady=(12, 10))
-        try:
-            grupos_db = ejecutar_consulta(
-                "SELECT id_grupo, grado, grupo FROM grupos ORDER BY id_grupo", obtener=True
-            ) or []
-            accesos = ejecutar_consulta(
-                "SELECT id_grupo, usuario, clave_visible FROM accesos_sistema WHERE tipo='docente'",
-                obtener=True
-            ) or []
-        except Exception:
-            grupos_db, accesos = [], []
-        mapa = {int(d["id_grupo"]): d for d in accesos if d.get("id_grupo") is not None}
 
+        etiqueta(tarjeta_claves, "REGISTRAR USUARIO", 12, True,
+                 bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
+        formulario = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
+        formulario.pack(fill="x", padx=16, pady=(0, 14))
+        formulario.columnconfigure(1, weight=1)
+        formulario.columnconfigure(3, weight=1)
+
+        grupos_db = ejecutar_consulta(
+            "SELECT id_grupo, grado, grupo FROM grupos ORDER BY id_grupo", obtener=True
+        ) or []
         if not grupos_db:
-            etiqueta(tarjeta_claves, "No se encontraron grupos en la base de datos.", 11,
-                     color=C_DIR("rojo"), bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=12)
+            etiqueta(formulario, "No se encontraron grupos en la base de datos.", 11,
+                     color=C_DIR("rojo"), bg=C_DIR("tarjeta")).grid(row=0, column=0, sticky="w")
             return
 
+        opciones_grupo = {}
         for info in grupos_db:
-            id_grupo = int(info["id_grupo"])
             grado = str(info["grado"])
             letra = str(info["grupo"])
             numero = next((n for n, nombre in GRADOS_DB.items()
                            if nombre.lower() == grado.lower()), None)
-            etiqueta_grupo = f"{numero}° {letra}" if numero else f"{grado} {letra}"
-            acceso = mapa.get(id_grupo, {})
-            fila = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
-            fila.pack(fill="x", padx=16, pady=7)
-            fila.columnconfigure(1, weight=1)
-            etiqueta(fila, etiqueta_grupo, 11, True, bg=C_DIR("tarjeta"), width=12).grid(
-                row=0, column=0, sticky="w", padx=(0, 8))
-            entrada = ttk.Entry(fila, font=("Segoe UI", 10), show="•")
-            entrada.insert(0, acceso.get("clave_visible") or "")
-            entrada.grid(row=0, column=1, sticky="ew", padx=6)
-            visible = {"valor": False}
+            nombre_grupo = f"{numero}° {letra}" if numero else f"{grado} {letra}"
+            opciones_grupo[nombre_grupo] = int(info["id_grupo"])
 
-            def alternar_visibilidad(e=entrada, estado=visible, b=None):
-                estado["valor"] = not estado["valor"]
-                e.configure(show="" if estado["valor"] else "•")
-                if b is not None:
-                    b.configure(text="Ocultar" if estado["valor"] else "Ver")
+        etiqueta(formulario, "Usuario:", 10, True, bg=C_DIR("tarjeta")).grid(
+            row=0, column=0, sticky="w", padx=(0, 8), pady=6)
+        entrada_usuario_admin = ttk.Entry(formulario, font=("Segoe UI", 10))
+        entrada_usuario_admin.grid(row=0, column=1, sticky="ew", padx=(0, 14), pady=6)
 
-            boton_ver = tk.Button(fila, text="Ver", font=("Segoe UI", 9, "bold"),
-                                  command=lambda e=entrada, st=visible, b=None: alternar_visibilidad(e, st, b),
-                                  relief="flat", bd=0, cursor="hand2",
-                                  bg=C_DIR("panel"), fg=C_DIR("texto"), padx=10, pady=7)
-            boton_ver.configure(command=lambda e=entrada, st=visible, b=boton_ver: alternar_visibilidad(e, st, b))
-            boton_ver.grid(row=0, column=2, padx=5)
+        etiqueta(formulario, "Contraseña:", 10, True, bg=C_DIR("tarjeta")).grid(
+            row=0, column=2, sticky="w", padx=(0, 8), pady=6)
+        entrada_clave_admin = ttk.Entry(formulario, font=("Segoe UI", 10), show="•")
+        entrada_clave_admin.grid(row=0, column=3, sticky="ew", pady=6)
 
-            def guardar_clave(g=etiqueta_grupo, gid=id_grupo, e=entrada, usuario_doc=acceso.get("usuario")):
-                clave = e.get().strip()
-                if len(clave) < 4:
-                    messagebox.showwarning("Contraseña no válida", "Usa al menos cuatro caracteres.")
-                    return
-                nombre_usuario = usuario_doc or g
-                existente = ejecutar_consulta(
-                    "SELECT id_acceso FROM accesos_sistema WHERE tipo='docente' AND id_grupo=%s",
-                    (gid,), obtener=True
-                ) or []
-                if existente:
-                    ok = ejecutar_consulta(
-                        """UPDATE accesos_sistema
-                           SET usuario=%s, clave_hash=%s, clave_visible=%s
-                           WHERE tipo='docente' AND id_grupo=%s""",
-                        (nombre_usuario, hash_clave(clave), clave, gid)
-                    )
-                else:
-                    ok = ejecutar_consulta(
-                        """INSERT INTO accesos_sistema
-                           (tipo,id_grupo,usuario,clave_hash,clave_visible)
-                           VALUES ('docente',%s,%s,%s,%s)""",
-                        (gid, nombre_usuario, hash_clave(clave), clave)
-                    )
-                if ok:
-                    CONTRASENAS_GRUPOS[g] = clave
-                    messagebox.showinfo("Contraseña guardada",
-                                        f"La contraseña de {g} se creó o actualizó correctamente en MySQL.")
-            boton_guardar = tk.Button(fila, text="Guardar", command=guardar_clave,
-                                      font=("Segoe UI", 9, "bold"), relief="flat", bd=0,
-                                      cursor="hand2", bg=C_DIR("acento"),
-                                      fg=C_DIR("boton_texto"), padx=12, pady=7)
-            boton_guardar.grid(row=0, column=3, padx=(5, 0))
+        etiqueta(formulario, "Grupo asignado:", 10, True, bg=C_DIR("tarjeta")).grid(
+            row=1, column=0, sticky="w", padx=(0, 8), pady=6)
+        selector_grupo_admin = ttk.Combobox(
+            formulario, state="readonly", values=list(opciones_grupo),
+            font=("Segoe UI", 10))
+        selector_grupo_admin.grid(row=1, column=1, sticky="ew", padx=(0, 14), pady=6)
+        if opciones_grupo:
+            selector_grupo_admin.current(0)
 
-        etiqueta(tarjeta_claves,
-                 "Puedes escribir una contraseña nueva, guardarla y usarla para iniciar sesión desde cualquier equipo conectado al servidor MySQL.",
-                 9, color=C_DIR("secundario"), bg=C_DIR("tarjeta"), wraplength=900
-                 ).pack(anchor="w", padx=16, pady=(12, 16))
+        def guardar_usuario_admin():
+            nombre_usuario = entrada_usuario_admin.get().strip()
+            clave = entrada_clave_admin.get()
+            grupo_elegido = selector_grupo_admin.get()
+            if not nombre_usuario or not clave or not grupo_elegido:
+                messagebox.showwarning("Datos incompletos",
+                                       "Escribe el usuario, la contraseña y selecciona un grupo.")
+                return
+            if len(clave) < 4:
+                messagebox.showwarning("Contraseña no válida",
+                                       "La contraseña debe tener al menos cuatro caracteres.")
+                return
+            id_grupo = opciones_grupo.get(grupo_elegido)
+            duplicado = ejecutar_consulta(
+                "SELECT id_acceso FROM accesos_sistema WHERE usuario=%s",
+                (nombre_usuario,), obtener=True
+            ) or []
+            if duplicado:
+                messagebox.showwarning("Usuario existente",
+                                       "Ese nombre de usuario ya está registrado. Elige otro.")
+                return
+            ok = ejecutar_consulta(
+                """INSERT INTO accesos_sistema
+                   (tipo,id_grupo,usuario,clave_hash,clave_visible)
+                   VALUES ('docente',%s,%s,%s,%s)""",
+                (id_grupo, nombre_usuario, hash_clave(clave), clave)
+            )
+            if ok:
+                entrada_usuario_admin.delete(0, tk.END)
+                entrada_clave_admin.delete(0, tk.END)
+                selector_grupo_admin.current(0)
+                actualizar_lista_usuarios()
+                messagebox.showinfo("Usuario registrado",
+                                    f"El usuario {nombre_usuario} quedó asignado al grupo {grupo_elegido}.")
+
+        boton_registrar = tk.Button(
+            formulario, text="＋ Registrar usuario", command=guardar_usuario_admin,
+            font=("Segoe UI", 9, "bold"), relief="flat", bd=0, cursor="hand2",
+            bg=C_DIR("acento"), fg=C_DIR("boton_texto"), padx=13, pady=8)
+        boton_registrar.grid(row=1, column=3, sticky="e", pady=6)
+
+        tk.Frame(tarjeta_claves, bg=C_DIR("borde"), height=1).pack(fill="x", padx=16, pady=8)
+        etiqueta(tarjeta_claves, "USUARIOS REGISTRADOS", 12, True,
+                 bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(6, 8))
+
+        marco_tabla = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
+        marco_tabla.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+        columnas = ("usuario", "grupo", "contrasena")
+        tabla_usuarios = ttk.Treeview(marco_tabla, columns=columnas, show="headings", height=9)
+        tabla_usuarios.heading("usuario", text="Usuario")
+        tabla_usuarios.heading("grupo", text="Grupo asignado")
+        tabla_usuarios.heading("contrasena", text="Contraseña")
+        tabla_usuarios.column("usuario", width=220, anchor="w")
+        tabla_usuarios.column("grupo", width=160, anchor="center")
+        tabla_usuarios.column("contrasena", width=220, anchor="center")
+        scroll_usuarios = ttk.Scrollbar(marco_tabla, orient="vertical",
+                                        command=tabla_usuarios.yview)
+        tabla_usuarios.configure(yscrollcommand=scroll_usuarios.set)
+        tabla_usuarios.pack(side="left", fill="both", expand=True)
+        scroll_usuarios.pack(side="right", fill="y")
+
+        def actualizar_lista_usuarios():
+            for item in tabla_usuarios.get_children():
+                tabla_usuarios.delete(item)
+            filas = ejecutar_consulta(
+                """SELECT a.id_acceso,a.usuario,a.clave_visible,g.grado,g.grupo
+                   FROM accesos_sistema a
+                   LEFT JOIN grupos g ON g.id_grupo=a.id_grupo
+                   WHERE a.tipo='docente' ORDER BY a.usuario""", obtener=True
+            ) or []
+            for fila in filas:
+                grado = str(fila.get("grado") or "")
+                letra = str(fila.get("grupo") or "")
+                numero = next((n for n, nombre in GRADOS_DB.items()
+                               if nombre.lower() == grado.lower()), None)
+                grupo_txt = f"{numero}° {letra}" if numero else f"{grado} {letra}"
+                tabla_usuarios.insert("", "end", iid=str(fila["id_acceso"]),
+                                      values=(fila["usuario"], grupo_txt,
+                                              fila.get("clave_visible") or "••••••••"))
+
+        def eliminar_usuario_admin():
+            seleccion = tabla_usuarios.selection()
+            if not seleccion:
+                messagebox.showwarning("Sin selección", "Selecciona un usuario de la lista.")
+                return
+            item = tabla_usuarios.item(seleccion[0])
+            nombre = item["values"][0]
+            if not messagebox.askyesno("Eliminar usuario",
+                                       f"¿Deseas eliminar el acceso de {nombre}?"):
+                return
+            ok = ejecutar_consulta(
+                "DELETE FROM accesos_sistema WHERE id_acceso=%s AND tipo='docente'",
+                (int(seleccion[0]),))
+            if ok:
+                actualizar_lista_usuarios()
+                messagebox.showinfo("Usuario eliminado", f"Se eliminó el acceso de {nombre}.")
+
+        fila_acciones = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
+        fila_acciones.pack(fill="x", padx=16, pady=(0, 14))
+        tk.Button(fila_acciones, text="Eliminar usuario seleccionado",
+                  command=eliminar_usuario_admin, font=("Segoe UI", 9, "bold"),
+                  relief="flat", bd=0, cursor="hand2", bg=C_DIR("rojo"),
+                  fg="#FFFFFF", padx=12, pady=8).pack(side="left")
+
+        actualizar_lista_usuarios()
 
     def mostrar_calendario():
         limpiar_panel()
@@ -2419,3 +2483,5 @@ ventana.after(100, ajustar_diseno)
 actualizar_reloj()
 entrada_usuario.focus_set()
 ventana.mainloop()
+
+
