@@ -1903,8 +1903,25 @@ def abrir_director():
                        tags=("ausente",) if nuevo_estado in ("Ausente", "Falta") else ())
         cargar_grupo()
         actualizar_botones_asistencia()
-        boton_padre(panel, "Cambiar estado del seleccionado", cambiar_estado).pack(anchor="e", padx=22, pady=(0, 18))
-
+        def eliminar_seleccionado():
+            sel = tabla.selection()
+            if not sel:
+                messagebox.showwarning("Sin selección", "Selecciona primero un alumno de la tabla.")
+                return
+            iid = sel[0]
+            valores = tabla.item(iid, "values")
+            alumno = valores[1]
+            grupo = valores[2]
+            if not messagebox.askyesno("Eliminar", f"¿Eliminar el registro de asistencia de hoy de {alumno}?"):
+                return
+            global REGISTROS_ASISTENCIA
+            hoy = date.today().isoformat()
+            REGISTROS_ASISTENCIA = [r for r in REGISTROS_ASISTENCIA if not (r["nombre"] == alumno and r["grupo"] == grupo and r["fecha"] == hoy)]
+            guardar_datos()
+            cargar_grupo()
+            actualizar_botones_asistencia()
+        boton_padre(panel, "Editar seleccionado", cambiar_estado).pack(side="left", padx=22, pady=(0, 18))
+        boton_padre(panel, "Eliminar seleccionado", eliminar_seleccionado).pack(side="left", padx=10, pady=(0, 18))
     def mostrar_registro_masivo():
         limpiar_panel()
         encabezado(
