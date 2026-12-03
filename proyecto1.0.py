@@ -31,7 +31,6 @@ def conectar():
         )
 
         return conexion
-
     except mysql.connector.Error as error:
 
         messagebox.showerror(
@@ -43,6 +42,13 @@ def conectar():
         )
 
         return None
+    
+
+
+
+
+
+    
     # Valentina Gutiérrez Romero: Diseño y elaboración del script SQL para la estructura de la base de datos.                      
 ''' DROP DATABASE IF EXISTS sistema_alerta_temprana;
 CREATE DATABASE sistema_alerta_temprana
