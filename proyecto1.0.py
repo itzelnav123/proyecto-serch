@@ -2018,7 +2018,7 @@ def abrir_director():
             etiqueta(panel, "No hay alumnos con tres faltas registradas.", 11,
                      color=C_DIR("verde")).pack(anchor="w", padx=22, pady=12)
 
-    # Romero Pérez Evelin Amairani y Marina Itzel Juárez Nava: crear, guardar y visualizar contraseñas desde Dirección.
+    # Valentina Gutierres Romero y Marina Itzel Juárez Nava: crear, guardar y visualizar contraseñas desde Dirección.
     def mostrar_contrasenas():
         limpiar_panel()
         encabezado("Administración de usuarios",
