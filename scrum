@@ -1,3 +1,4 @@
+#VICTOR ASAHEL
 DROP DATABASE IF EXISTS sistema_alerta_temprana;
 
 CREATE DATABASE sistema_alerta_temprana
