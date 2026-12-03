@@ -1585,7 +1585,11 @@ def abrir_director():
     boton_tema_dir.pack(side="right", padx=(5, 18), pady=16)
     usuario = tk.Label(header, text="● Director ", font=("Segoe UI", 10, "bold"),
                        bg=C_DIR("encabezado"), fg=C_DIR("verde"))
+    #Rivas Mira Yaretzi Guadalupe: Se agregó el botón de campana para mostrar alertas de seguimiento
+    boton_campana_dir = tk.Button(header, text=f"🔔 {len(ALERTAS_SEGUIMIENTO)}", font=("Segoe UI", 12, "bold"), bg=C_DIR("encabezado"), fg=C_DIR("texto"), relief="flat", bd=0, cursor="hand2", command=lambda: mostrar_alertas())
     usuario.pack(side="right", padx=8)
+    boton_campana_dir.pack(side="right", padx=8, pady=16)
+
     tk.Frame(zona_derecha, bg=C_DIR("borde"), height=1).pack(fill="x")
     contenedor_panel = tk.Frame(zona_derecha, bg=C_DIR("fondo"))
     contenedor_panel.pack(fill="both", expand=True)
