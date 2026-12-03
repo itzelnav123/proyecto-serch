@@ -2245,10 +2245,10 @@ def abrir_director():
                 "CARTA COMPROMISO DE ACOMPAÑAMIENTO ESCOLAR\n"
                 "Escuela Primaria Nezahualcóyotl\n"
                 "Seguimiento de Asistencia y Bienestar Escolar\n\n"
-                "Lugar y fecha: ___________________________\n\n"
-                f"Quien suscribe, C. ________________________________________, "
+                "Lugar y fecha:        \n\n"
+                f"Quien suscribe, C.                         , "
                 f"en mi carácter de madre / padre / tutor/a del alumno/a {alumno}, "
-                "cursante del ____ grado, grupo ____, reconozco haber sido informado(a) "
+                "cursante del  grado, grupo , reconozco haber sido informado(a) "
                 f"sobre la situación detectada relacionada con:\n\n{motivo}\n\n"
                 "COMPROMISOS DE LA FAMILIA / TUTOR(A):\n\n"
                 "1. Favorecer la puntualidad y asistencia regular del alumno/a, "
@@ -2264,9 +2264,9 @@ def abrir_director():
                 "2. Orientar a la familia sobre las medidas de apoyo académico o de "
                 "atención escolar que correspondan dentro de las posibilidades institucionales.\n\n"
                 "Leído el presente documento y de común acuerdo, firmamos de conformidad:\n\n\n"
-                "_________________________________\n"
+                "________________________________________\n"
                 "Nombre y firma de madre, padre o tutor/a\n\n\n"
-                "_________________________________\n"
+                "______________________________________________\n"
                 "Nombre y firma del docente / autoridad escolar")
             vista.delete("1.0", tk.END)
             vista.insert("1.0", carta)
