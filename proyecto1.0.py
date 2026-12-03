@@ -43,9 +43,8 @@ def conectar():
         )
 
         return None
-    # Marina Itzel Juarez Nava:elaboración del script SQL para la estructura de la base de datos.                      
+    # Valentina Gutiérrez Romero: Diseño y elaboración del script SQL para la estructura de la base de datos.                      
 ''' DROP DATABASE IF EXISTS sistema_alerta_temprana;
-
 CREATE DATABASE sistema_alerta_temprana
 CHARACTER SET utf8mb4
 COLLATE utf8mb4_unicode_ci;
@@ -70,16 +69,6 @@ CREATE TABLE alumnos (
     FOREIGN KEY (id_grupo) REFERENCES grupos(id_grupo)
         ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
-
-INSERT INTO grupos (grado, grupo, turno, ciclo_escolar)
-VALUES
-('Primero', 'A', 'Matutino', '2026-2027'),
-('Segundo', 'A', 'Matutino', '2026-2027'),
-('Tercero', 'A', 'Matutino', '2026-2027'),
-('Cuarto', 'A', 'Matutino', '2026-2027'),
-('Quinto', 'A', 'Matutino', '2026-2027'),
-('Sexto', 'A', 'Matutino', '2026-2027');
-
 
 CREATE TABLE asistencia (
     id_asistencia INT AUTO_INCREMENT PRIMARY KEY,
@@ -514,12 +503,12 @@ def dibujar_grafica_asistencia(parent, grupo, registros, colores, alumnos=None):
     canvas.update_idletasks()
     ancho = max(canvas.winfo_width(), 560)
     canvas.configure(width=ancho)
-    tk.Label(panel_detalle, text="ASISTENCIA", bg=fondo, fg=texto,
-             font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=5, pady=(10, 26))
+    tk.Label(panel_detalle, text="DETALLE DE ASISTENCIA", bg=fondo, fg=texto,
+             font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=10, pady=(10, 6))
     lista_detalle = tk.Listbox(panel_detalle, bg=fondo, fg=texto,
                                selectbackground="#2765A5", relief="flat",
                                highlightthickness=0, font=("Segoe UI", 9))
-    lista_detalle.pack(fill="both", expand=False, padx=10, pady=(100, 8))
+    lista_detalle.pack(fill="both", expand=True, padx=8, pady=(0, 8))
     lista_detalle.insert("end", "Haz clic en una barra para ver los alumnos.")
     estados = [
         ("Asistió", ("Presente", "Asistió", "Asistio"), "#19B887"),
@@ -1015,6 +1004,7 @@ def abrir_docente(grupo_docente=None, nombre_docente="Docente"):
         dibujar_grafica_asistencia(marco_grafica, grupo_docente, registros, {
             "tarjeta": C("tarjeta"), "texto": C("texto"), "borde": C("borde")
         }, alumnos)
+
 
 
 # Valentina Gutiérrez Romero y Cristóbal Granados José Francisco: Desarrollamos el selector horizontal de grupos y la sección de control de asistencia.
@@ -1589,11 +1579,7 @@ def abrir_director():
     boton_tema_dir.pack(side="right", padx=(5, 18), pady=16)
     usuario = tk.Label(header, text="● Director ", font=("Segoe UI", 10, "bold"),
                        bg=C_DIR("encabezado"), fg=C_DIR("verde"))
-    #Rivas Mira Yaretzi Guadalupe: Se agregó el botón de campana para mostrar alertas de seguimiento
-    boton_campana_dir = tk.Button(header, text=f"🔔 {len(ALERTAS_SEGUIMIENTO)}", font=("Segoe UI", 12, "bold"), bg=C_DIR("encabezado"), fg=C_DIR("texto"), relief="flat", bd=0, cursor="hand2", command=lambda: mostrar_alertas())
     usuario.pack(side="right", padx=8)
-    boton_campana_dir.pack(side="right", padx=8, pady=16)
-
     tk.Frame(zona_derecha, bg=C_DIR("borde"), height=1).pack(fill="x")
     contenedor_panel = tk.Frame(zona_derecha, bg=C_DIR("fondo"))
     contenedor_panel.pack(fill="both", expand=True)
@@ -1907,25 +1893,8 @@ def abrir_director():
                        tags=("ausente",) if nuevo_estado in ("Ausente", "Falta") else ())
         cargar_grupo()
         actualizar_botones_asistencia()
-        def eliminar_seleccionado():
-            sel = tabla.selection()
-            if not sel:
-                messagebox.showwarning("Sin selección", "Selecciona primero un alumno de la tabla.")
-                return
-            iid = sel[0]
-            valores = tabla.item(iid, "values")
-            alumno = valores[1]
-            grupo = valores[2]
-            if not messagebox.askyesno("Eliminar", f"¿Eliminar el registro de asistencia de hoy de {alumno}?"):
-                return
-            global REGISTROS_ASISTENCIA
-            hoy = date.today().isoformat()
-            REGISTROS_ASISTENCIA = [r for r in REGISTROS_ASISTENCIA if not (r["nombre"] == alumno and r["grupo"] == grupo and r["fecha"] == hoy)]
-            guardar_datos()
-            cargar_grupo()
-            actualizar_botones_asistencia()
-        boton_padre(panel, "Editar seleccionado", cambiar_estado).pack(side="left", padx=22, pady=(0, 18))
-        boton_padre(panel, "Eliminar seleccionado", eliminar_seleccionado).pack(side="left", padx=10, pady=(0, 18))
+        boton_padre(panel, "Cambiar estado del seleccionado", cambiar_estado).pack(anchor="e", padx=22, pady=(0, 18))
+
     def mostrar_registro_masivo():
         limpiar_panel()
         encabezado(
@@ -2267,20 +2236,40 @@ def abrir_director():
         etiqueta(form, "Vista previa", 10, True, color=C_DIR("secundario"), bg=C_DIR("tarjeta")).pack(anchor="w", padx=16)
         vista = tk.Text(form, height=9, font=("Segoe UI", 10), bg=C_DIR("campo"), fg=C_DIR("texto_campo"), insertbackground=C_DIR("texto_campo"), relief="flat", wrap="word", padx=12, pady=10)
         vista.pack(fill="both", expand=True, padx=16, pady=9)
+        #VALENTINA GUTIÉRREZ ROMERO- AGREGUE EL FORMATO DE LA CARTA COMPROMISO
         def generar():
             alumno, motivo = ent_alumno.get().strip(), ent_motivo.get().strip()
             if not alumno or not motivo:
                 messagebox.showwarning("Datos incompletos", "Completa el nombre y el motivo."); return
-            carta = ("CARTA COMPROMISO ESCOLAR\n"
-                     "ESCUELA PRIMARIA NEZAHUALCÓYOTL\n"
-                     "====================================\n\n"
-                     f"Fecha: {datetime.now().strftime('%d/%m/%Y')}\n\n"
-                     f"Yo, {alumno}, me comprometo a mejorar en el siguiente aspecto: {motivo}.\n\n"
-                     "Me comprometo a respetar el reglamento escolar y cumplir con mis responsabilidades.\n\n"
-                     "Firma del alumno: ______________________\n\n"
-                     "Firma del tutor: ________________________\n\n"
-                     "Firma de dirección: _____________________")
-            vista.delete("1.0", tk.END); vista.insert("1.0", carta)
+            carta = (
+                "CARTA COMPROMISO DE ACOMPAÑAMIENTO ESCOLAR\n"
+                "Escuela Primaria Nezahualcóyotl\n"
+                "Seguimiento de Asistencia y Bienestar Escolar\n\n"
+                "Lugar y fecha: ___________________________\n\n"
+                f"Quien suscribe, C. ________________________________________, "
+                f"en mi carácter de madre / padre / tutor/a del alumno/a {alumno}, "
+                "cursante del ____ grado, grupo ____, reconozco haber sido informado(a) "
+                f"sobre la situación detectada relacionada con:\n\n{motivo}\n\n"
+                "COMPROMISOS DE LA FAMILIA / TUTOR(A):\n\n"
+                "1. Favorecer la puntualidad y asistencia regular del alumno/a, "
+                "notificando oportunamente a la escuela cuando existan motivos de salud, "
+                "traslado u otra eventualidad.\n\n"
+                "2. Dar seguimiento en casa a las indicaciones, tareas o apoyos acordados "
+                "con el docente para que el alumno/a no pierda continuidad en sus clases.\n\n"
+                "3. Mantener comunicación respetuosa y constante con el docente y, "
+                "en su caso, con la dirección escolar.\n\n"
+                "COMPROMISOS DE LA ESCUELA / SEGUIMIENTO:\n\n"
+                "1. Registrar y dar seguimiento oportuno a la asistencia y evolución "
+                "del alumno/a.\n\n"
+                "2. Orientar a la familia sobre las medidas de apoyo académico o de "
+                "atención escolar que correspondan dentro de las posibilidades institucionales.\n\n"
+                "Leído el presente documento y de común acuerdo, firmamos de conformidad:\n\n\n"
+                "_________________________________\n"
+                "Nombre y firma de madre, padre o tutor/a\n\n\n"
+                "_________________________________\n"
+                "Nombre y firma del docente / autoridad escolar")
+            vista.delete("1.0", tk.END)
+            vista.insert("1.0", carta)
         def guardar_pdf():
             texto_carta = vista.get("1.0", "end-1c").strip()
             if not texto_carta:
