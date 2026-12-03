@@ -48,7 +48,7 @@ def conectar():
 
 
 
-    
+
     # Valentina Gutiérrez Romero: Diseño y elaboración del script SQL para la estructura de la base de datos.                      
 ''' DROP DATABASE IF EXISTS sistema_alerta_temprana;
 CREATE DATABASE sistema_alerta_temprana
@@ -1329,20 +1329,180 @@ def abrir_docente(grupo_docente=None, nombre_docente="Docente"):
                 tabla_rep.insert("", "end", values=(r["fecha"], r["nombre"], r["tipo"], r["gravedad"]))
 
         def guardar_reporte():
+
             alumno = combo_alumno.get().strip()
+
             if not alumno:
-                messagebox.showwarning("Falta alumno", "Selecciona un alumno."); return
+
+                messagebox.showwarning(
+
+                    "Falta alumno",
+
+                    "Selecciona un alumno."
+
+                )
+
+                return
+
             try:
-                fecha = date.fromisoformat(entrada_fecha_rep.get().strip()).isoformat()
+
+                fecha = date.fromisoformat(
+
+                    entrada_fecha_rep.get().strip()
+
+                ).isoformat()
+
             except ValueError:
-                messagebox.showerror("Fecha mal", "Usa formato AAAA-MM-DD"); return
+
+                messagebox.showerror(
+
+                    "Fecha incorrecta",
+
+                    "Usa el formato AAAA-MM-DD."
+
+                )
+
+                return
+
             desc = texto_desc.get("1.0", "end").strip()
+
             if not desc:
-                messagebox.showwarning("Falta descripción", "Escribe qué ocurrió."); return
-            reportes_conducta.append({"fecha": fecha, "nombre": alumno, "tipo": tipo_var.get(), "gravedad": gravedad_var.get(), "descripcion": desc})
+
+                messagebox.showwarning(
+
+                    "Falta descripción",
+
+                    "Escribe qué ocurrió."
+
+                )
+
+                return
+
+            grupos_db = obtener_grupos_db()
+
+            info_grupo = grupos_db.get(grupo_docente)
+
+            if not info_grupo:
+
+                messagebox.showerror(
+
+                    "Error",
+
+                    "No se encontró el grupo del docente en MySQL."
+
+                )
+
+                return
+
+            alumno_db = ejecutar_consulta("""
+
+                SELECT id_alumno
+
+                FROM alumnos
+
+                WHERE nombre_completo = %s
+
+                  AND id_grupo = %s
+
+                LIMIT 1
+
+            """, (alumno, info_grupo["id_grupo"]), obtener=True)
+
+            if not alumno_db:
+
+                messagebox.showerror(
+
+                    "Alumno no encontrado",
+
+                    "No se encontró al alumno en la base de datos."
+
+                )
+
+                return
+
+            gravedad = gravedad_var.get()
+
+            equivalencias = {
+
+                "Leve": "Leve",
+
+                "Media": "Grave",
+
+                "Grave": "Muy Grave"
+
+            }
+
+            gravedad_db = equivalencias[gravedad]
+
+            descripcion_db = (
+
+                f"Fecha: {fecha}. "
+
+                f"Tipo: {tipo_var.get()}. "
+
+                f"{desc}"
+
+            )
+
+            guardado = ejecutar_consulta("""
+
+                INSERT INTO reportes_conducta
+
+                (id_alumno, docente_reporta, tipo_incidencia,
+
+                 descripcion, estado_alerta)
+
+                VALUES (%s, %s, %s, %s, 'pendiente')
+
+            """, (
+
+                alumno_db[0]["id_alumno"],
+
+                nombre_docente,
+
+                gravedad_db,
+
+                descripcion_db
+
+            ))
+
+            if not guardado:
+
+                messagebox.showerror(
+
+                    "Error",
+
+                    "No se pudo guardar la incidencia en MySQL."
+
+                )
+
+                return
+
+            reportes_conducta.append({
+
+                "fecha": fecha,
+
+                "nombre": alumno,
+
+                "tipo": tipo_var.get(),
+
+                "gravedad": gravedad,
+
+                "descripcion": desc
+
+            })
+
             actualizar_reportes()
+
             texto_desc.delete("1.0", "end")
-            messagebox.showinfo("Guardado", "Incidencia registrada exitosamente.")
+
+            messagebox.showinfo(
+
+                "Guardado",
+
+                "La incidencia se guardó y ya está disponible para Dirección."
+
+            )
 
         boton_padre(form, "GUARDAR INCIDENCIA", guardar_reporte).pack(anchor="w", pady=10)
         actualizar_reportes()
@@ -1424,7 +1584,6 @@ def abrir_docente(grupo_docente=None, nombre_docente="Docente"):
     configurar_estilos()
     construir_menu_docente()
     cambiar_vista_docente("Inicio")
-# Panel de direccion
      
 def abrir_director():
     ventana_dir = tk.Toplevel(raiz_principal)
@@ -1586,12 +1745,119 @@ def abrir_director():
     usuario = tk.Label(header, text="● Director ", font=("Segoe UI", 10, "bold"),
                        bg=C_DIR("encabezado"), fg=C_DIR("verde"))
     usuario.pack(side="right", padx=8)
-    tk.Frame(zona_derecha, bg=C_DIR("borde"), height=1).pack(fill="x")
+
+    # MARINA ITZEL JUÁREZ NAVA: notificaciones de seguimiento, incidencias y alertas
+    def consultar_notificaciones():
+        seguimiento = ejecutar_consulta(
+            "SELECT COUNT(*) AS total FROM seguimiento WHERE estatus_caso = %s",
+            ("En proceso",), obtener=True
+        ) or []
+        incidencias = ejecutar_consulta(
+            """SELECT COUNT(*) AS total
+               FROM reportes_conducta
+               WHERE estado_alerta = 'pendiente'
+                 AND descripcion NOT LIKE 'Alerta automática:%'""",
+            obtener=True
+        ) or []
+        alertas = ejecutar_consulta(
+            """SELECT COUNT(*) AS total
+               FROM (
+                   SELECT id_alumno
+                   FROM asistencia
+                   WHERE estado = 'Falta'
+                   GROUP BY id_alumno
+                   HAVING COUNT(*) >= 3
+                   UNION
+                   SELECT id_alumno
+                   FROM reportes_conducta
+                   WHERE tipo_incidencia = 'Muy Grave'
+                     AND estado_alerta = 'pendiente'
+               ) AS alumnos_alertados""",
+            obtener=True
+        ) or []
+
+        verde = int(seguimiento[0].get("total", 0)) if seguimiento else 0
+        amarillo = int(incidencias[0].get("total", 0)) if incidencias else 0
+        rojo = int(alertas[0].get("total", 0)) if alertas else 0
+        return verde, amarillo, rojo
+
+    def mostrar_notificaciones():
+        try:
+            verde, amarillo, rojo = consultar_notificaciones()
+        except Exception as error:
+            messagebox.showerror("Notificaciones", f"No se pudieron consultar las notificaciones:\n{error}")
+            return
+
+        ventana_notificaciones = tk.Toplevel(ventana_dir)
+        ventana_notificaciones.title("Notificaciones")
+        ventana_notificaciones.geometry("390x260")
+        ventana_notificaciones.configure(bg=C_DIR("fondo"))
+        ventana_notificaciones.transient(ventana_dir)
+
+        tk.Label(
+            ventana_notificaciones,
+            text="RESUMEN DE NOTIFICACIONES",
+            font=("Segoe UI", 12, "bold"),
+            bg=C_DIR("fondo"), fg=C_DIR("texto")
+        ).pack(pady=(18, 14))
+
+        categorias = [
+            ("🟢  SEGUIMIENTO", verde, "#19B887"),
+            ("🟡  INCIDENCIAS", amarillo, "#F6C76B"),
+            ("🔴  ALERTAS", rojo, "#FF7185"),
+        ]
+        for nombre, cantidad, color in categorias:
+            fila = tk.Frame(
+                ventana_notificaciones, bg=C_DIR("tarjeta"), padx=14, pady=12
+            )
+            fila.pack(fill="x", padx=18, pady=5)
+            tk.Label(
+                fila, text=nombre, font=("Segoe UI", 10, "bold"),
+                bg=C_DIR("tarjeta"), fg=C_DIR("texto")
+            ).pack(side="left")
+            tk.Label(
+                fila, text=str(cantidad), font=("Segoe UI", 12, "bold"),
+                bg=C_DIR("tarjeta"), fg=color
+            ).pack(side="right")
+
+        tk.Button(
+            ventana_notificaciones, text="Cerrar",
+            command=ventana_notificaciones.destroy,
+            bg=C_DIR("acento"), fg="#FFFFFF", relief="flat",
+            padx=18, pady=7
+        ).pack(pady=12)
+
+    boton_campanita = tk.Button(
+        header, text="🔔  Notificaciones", command=mostrar_notificaciones,
+        font=("Segoe UI", 9, "bold"), bg=C_DIR("panel"), fg=C_DIR("texto"),
+        activebackground=C_DIR("seleccion"), activeforeground=C_DIR("texto"),
+        relief="flat", bd=0, cursor="hand2", padx=10, pady=8
+    )
+    boton_campanita.pack(side="right", padx=8)
+
+    ultimo_total_notificaciones = None
+
+    def revisar_campanita():
+        nonlocal ultimo_total_notificaciones
+        if not ventana_dir.winfo_exists():
+            return
+        try:
+            verde, amarillo, rojo = consultar_notificaciones()
+            total = verde + amarillo + rojo
+            boton_campanita.configure(text=f"🔔  Notificaciones ({total})")
+            if ultimo_total_notificaciones is not None and total > ultimo_total_notificaciones:
+                ventana_dir.bell()
+            ultimo_total_notificaciones = total
+        except Exception as error:
+            print("No se pudieron actualizar las notificaciones:", error)
+        if ventana_dir.winfo_exists():
+            ventana_dir.after(5000, revisar_campanita)
+
     contenedor_panel = tk.Frame(zona_derecha, bg=C_DIR("fondo"))
     contenedor_panel.pack(fill="both", expand=True)
     canvas = tk.Canvas(contenedor_panel, bg=C_DIR("fondo"), highlightthickness=0)
     scroll_vertical = ttk.Scrollbar(contenedor_panel, orient="vertical",
-                                    command=canvas.yview, style="Vertical.TScrollbar")
+                                        command=canvas.yview, style="Vertical.TScrollbar")
     canvas.configure(yscrollcommand=scroll_vertical.set)
     scroll_vertical.pack(side="right", fill="y")
     canvas.pack(side="left", fill="both", expand=True)
@@ -1601,734 +1867,733 @@ def abrir_director():
     canvas.bind("<Configure>", lambda e: canvas.itemconfigure(panel_id, width=e.width))
 
     def limpiar_panel():
-        for widget in panel.winfo_children():
-            widget.destroy()
-        canvas.yview_moveto(0)
+            for widget in panel.winfo_children():
+                widget.destroy()
+            canvas.yview_moveto(0)
 
     def etiqueta(parent, texto, tam=10, negrita=False, color=None, **kwargs):
-        return tk.Label(parent, text=texto,
-                        font=("Segoe UI", tam, "bold" if negrita else "normal"),
-                        bg=kwargs.pop("bg", C_DIR("fondo")),
-                        fg=color or C_DIR("texto"), **kwargs)
+            return tk.Label(parent, text=texto,
+                            font=("Segoe UI", tam, "bold" if negrita else "normal"),
+                            bg=kwargs.pop("bg", C_DIR("fondo")),
+                            fg=color or C_DIR("texto"), **kwargs)
 
     def boton_padre(parent, texto, comando, color=None, texto_color=None):
-        return tk.Button(parent, text=texto, command=comando,
-                         bg=color or C_DIR("acento"), fg=texto_color or C_DIR("boton_texto"),
-                         activebackground=C_DIR("acento_hover"), activeforeground="#FFFFFF",
-                         font=("Segoe UI", 10, "bold"), relief="flat", bd=0,
-                         cursor="hand2", padx=13, pady=9)
+            return tk.Button(parent, text=texto, command=comando,
+                             bg=color or C_DIR("acento"), fg=texto_color or C_DIR("boton_texto"),
+                             activebackground=C_DIR("acento_hover"), activeforeground="#FFFFFF",
+                             font=("Segoe UI", 10, "bold"), relief="flat", bd=0,
+                             cursor="hand2", padx=13, pady=9)
 
     def encabezado(titulo, descripcion):
-        bloque = tk.Frame(panel, bg=C_DIR("fondo"))
-        bloque.pack(fill="x", padx=22, pady=(20, 16))
-        etiqueta(bloque, titulo, 21, True).pack(anchor="w")
-        etiqueta(bloque, descripcion, 10, color=C_DIR("secundario"),
-                 wraplength=900, justify="left").pack(anchor="w", pady=(5, 0))
+            bloque = tk.Frame(panel, bg=C_DIR("fondo"))
+            bloque.pack(fill="x", padx=22, pady=(20, 16))
+            etiqueta(bloque, titulo, 21, True).pack(anchor="w")
+            etiqueta(bloque, descripcion, 10, color=C_DIR("secundario"),
+                     wraplength=900, justify="left").pack(anchor="w", pady=(5, 0))
 
     def caja_tarjeta(parent, titulo, valor, detalle, color):
-        caja = tk.Frame(parent, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
-        tk.Frame(caja, bg=color, height=4).pack(fill="x")
-        etiqueta(caja, titulo, 10, color=C_DIR("secundario"), wraplength=210).pack(anchor="w", padx=14, pady=(13, 4))
-        etiqueta(caja, valor, 23, True).pack(anchor="w", padx=14)
-        etiqueta(caja, detalle, 9, color=C_DIR("secundario"), wraplength=210).pack(anchor="w", padx=14, pady=(4, 13))
-        return caja
+            caja = tk.Frame(parent, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
+            tk.Frame(caja, bg=color, height=4).pack(fill="x")
+            etiqueta(caja, titulo, 10, color=C_DIR("secundario"), wraplength=210).pack(anchor="w", padx=14, pady=(13, 4))
+            etiqueta(caja, valor, 23, True).pack(anchor="w", padx=14)
+            etiqueta(caja, detalle, 9, color=C_DIR("secundario"), wraplength=210).pack(anchor="w", padx=14, pady=(4, 13))
+            return caja
 
     def crear_tabla(parent, columnas, anchos=None):
-        marco = tk.Frame(parent, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
-        marco.pack(fill="both", expand=True, padx=22, pady=(0, 14))
-        marco.columnconfigure(0, weight=1); marco.rowconfigure(0, weight=1)
-        tabla = ttk.Treeview(marco, columns=columnas, show="headings")
-        for i, col in enumerate(columnas):
-            tabla.heading(col, text=col)
-            tabla.column(col, width=anchos[i] if anchos else 140, minwidth=70, anchor="w", stretch=True)
-        scroll_y = ttk.Scrollbar(marco, orient="vertical", command=tabla.yview)
-        scroll_x = ttk.Scrollbar(marco, orient="horizontal", command=tabla.xview)
-        tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
-        tabla.grid(row=0, column=0, sticky="nsew")
-        scroll_y.grid(row=0, column=1, sticky="ns")
-        scroll_x.grid(row=1, column=0, sticky="ew")
-        return tabla
+            marco = tk.Frame(parent, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
+            marco.pack(fill="both", expand=True, padx=22, pady=(0, 14))
+            marco.columnconfigure(0, weight=1); marco.rowconfigure(0, weight=1)
+            tabla = ttk.Treeview(marco, columns=columnas, show="headings")
+            for i, col in enumerate(columnas):
+                tabla.heading(col, text=col)
+                tabla.column(col, width=anchos[i] if anchos else 140, minwidth=70, anchor="w", stretch=True)
+            scroll_y = ttk.Scrollbar(marco, orient="vertical", command=tabla.yview)
+            scroll_x = ttk.Scrollbar(marco, orient="horizontal", command=tabla.xview)
+            tabla.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+            tabla.grid(row=0, column=0, sticky="nsew")
+            scroll_y.grid(row=0, column=1, sticky="ns")
+            scroll_x.grid(row=1, column=0, sticky="ew")
+            return tabla
 
     def alternar_tema_dir():
-        nonlocal tema_actual
-        tema_actual = "claro" if tema_actual == "oscuro" else "oscuro"
-        reconstruir_interfaz()
+            nonlocal tema_actual
+            tema_actual = "claro" if tema_actual == "oscuro" else "oscuro"
+            reconstruir_interfaz()
 
     def reconstruir_interfaz():
-        principal.configure(bg=C_DIR("fondo"))
-        sidebar.configure(bg=C_DIR("barra"))
-        zona_derecha.configure(bg=C_DIR("fondo"))
-        marca.configure(bg=C_DIR("barra"))
-        menu_frame.configure(bg=C_DIR("barra"))
-        header.configure(bg=C_DIR("encabezado"))
-        contenedor_panel.configure(bg=C_DIR("fondo"))
-        canvas.configure(bg=C_DIR("fondo"))
-        panel.configure(bg=C_DIR("fondo"))
-        titulo_header.configure(bg=C_DIR("encabezado"), fg=C_DIR("texto"))
-        usuario.configure(bg=C_DIR("encabezado"), fg=C_DIR("verde"))
-        boton_tema_dir.configure(
-            text="☾  Tema oscuro" if tema_actual == "claro" else "☀  Tema claro",
-            bg=C_DIR("panel"), fg=C_DIR("texto"),
-            activebackground=C_DIR("seleccion"), activeforeground=C_DIR("texto"))
-        configurar_estilos()
-        construir_menu()
-        mostrar_vista(vista_actual)
+            principal.configure(bg=C_DIR("fondo"))
+            sidebar.configure(bg=C_DIR("barra"))
+            zona_derecha.configure(bg=C_DIR("fondo"))
+            marca.configure(bg=C_DIR("barra"))
+            menu_frame.configure(bg=C_DIR("barra"))
+            header.configure(bg=C_DIR("encabezado"))
+            contenedor_panel.configure(bg=C_DIR("fondo"))
+            canvas.configure(bg=C_DIR("fondo"))
+            panel.configure(bg=C_DIR("fondo"))
+            titulo_header.configure(bg=C_DIR("encabezado"), fg=C_DIR("texto"))
+            usuario.configure(bg=C_DIR("encabezado"), fg=C_DIR("verde"))
+            boton_tema_dir.configure(
+                text="☾  Tema oscuro" if tema_actual == "claro" else "☀  Tema claro",
+                bg=C_DIR("panel"), fg=C_DIR("texto"),
+                activebackground=C_DIR("seleccion"), activeforeground=C_DIR("texto"))
+            configurar_estilos()
+            construir_menu()
+            mostrar_vista(vista_actual)
 
     def construir_menu():
-        for w in menu_frame.winfo_children():
-            w.destroy()
-        opciones = [("⌂   Inicio", "inicio"), ("▤   Asistencia", "asistencia"),
-                    ("▣   Registro de alumnos", "registro_masivo"),
-                    ("⚠   Alertas", "alertas"), ("▦   Calendario", "calendario"),
-                    ("✎   Carta compromiso", "carta"),
-                     ("🔒   Administración de usuarios", "contrasenas")]
-        compacto = ventana_dir.winfo_width() < 760
-        for texto, clave in opciones:
-            texto_boton = texto if not compacto else texto.split("   ")[-1]
-            seleccionado = vista_actual == clave
-            tk.Button(menu_frame, text=texto_boton,
-    command=lambda k=clave: mostrar_vista(k),
-    bg=C_DIR("seleccion_barra") if seleccionado else C_DIR("barra"),
-    fg=C_DIR("texto_barra"), activebackground=C_DIR("hover_barra"),
-    activeforeground=C_DIR("texto_barra"),
-    font=("Segoe UI", 10, "bold" if seleccionado else "normal"),
-    anchor="w",
-    justify="left",
-    padx=28, pady=18,
-    relief="flat", bd=0, cursor="hand2").pack(
-        side="top",
-        fill="x",
-        expand=False, padx=0, pady=4)
+            for w in menu_frame.winfo_children():
+                w.destroy()
+            opciones = [("⌂   Inicio", "inicio"), ("▤   Asistencia", "asistencia"),
+                        ("▣   Registro de alumnos", "registro_masivo"),
+                        ("⚠   Alertas", "alertas"), ("▦   Calendario", "calendario"),
+                        ("✎   Carta compromiso", "carta"),
+                         ("🔒   Administración de usuarios", "contrasenas")]
+            compacto = ventana_dir.winfo_width() < 760
+            for texto, clave in opciones:
+                texto_boton = texto if not compacto else texto.split("   ")[-1]
+                seleccionado = vista_actual == clave
+                tk.Button(menu_frame, text=texto_boton,
+        command=lambda k=clave: mostrar_vista(k),
+        bg=C_DIR("seleccion_barra") if seleccionado else C_DIR("barra"),
+        fg=C_DIR("texto_barra"), activebackground=C_DIR("hover_barra"),
+        activeforeground=C_DIR("texto_barra"),
+        font=("Segoe UI", 10, "bold" if seleccionado else "normal"),
+        anchor="w",
+        justify="left",
+        padx=28, pady=18,
+        relief="flat", bd=0, cursor="hand2").pack(
+            side="top",
+            fill="x",
+            expand=False, padx=0, pady=4)
 
 
     def mostrar_vista(clave):
-        nonlocal vista_actual
-        vista_actual = clave
-        construir_menu()
-        {"inicio": mostrar_inicio, "asistencia": mostrar_asistencia,
-         "registro_masivo": mostrar_registro_masivo,
-         "alertas": mostrar_alertas, "calendario": mostrar_calendario,
-         "carta": mostrar_carta, "contrasenas": mostrar_contrasenas}[clave]()
+            nonlocal vista_actual
+            vista_actual = clave
+            construir_menu()
+            {"inicio": mostrar_inicio, "asistencia": mostrar_asistencia,
+             "registro_masivo": mostrar_registro_masivo,
+             "alertas": mostrar_alertas, "calendario": mostrar_calendario,
+             "carta": mostrar_carta, "contrasenas": mostrar_contrasenas}[clave]()
 
     def mostrar_inicio():
-        limpiar_panel()
-        encabezado("Resumen general", "Bienvenido al sistema de administración escolar.")
-        fila = tk.Frame(panel, bg=C_DIR("fondo"))
-        fila.pack(fill="x", padx=22, pady=(0, 18))
-        fila.columnconfigure((0, 1), weight=1, uniform="tarjetas")
-        datos = [("Alumnos registrados", str(len(alumnos)), "Alumnos en el sistema", C_DIR("acento")),
-                 ("Alertas activas", str(len(ALERTAS_SEGUIMIENTO)), "Tres faltas o más", C_DIR("rojo"))]
-        for i, (t, v, d, color) in enumerate(datos):
-            caja_tarjeta(fila, t, v, d, color).grid(row=0, column=i, sticky="nsew", padx=5, pady=4)
-        marco_grafica_dir = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
-        marco_grafica_dir.pack(fill="x", padx=22, pady=(0, 16))
-        selector_grafica_var = tk.StringVar(value="1° A")
-        fila_grafica = tk.Frame(marco_grafica_dir, bg=C_DIR("tarjeta"))
-        fila_grafica.pack(fill="x", padx=14, pady=(10, 0))
-        etiqueta(fila_grafica, "Grupo:", 10, True, bg=C_DIR("tarjeta")).pack(side="left", padx=(0, 8))
-        zona_grafica = tk.Frame(marco_grafica_dir, bg=C_DIR("tarjeta"))
-        zona_grafica.pack(fill="x")
+            limpiar_panel()
+            encabezado("Resumen general", "Bienvenido al sistema de administración escolar.")
+            fila = tk.Frame(panel, bg=C_DIR("fondo"))
+            fila.pack(fill="x", padx=22, pady=(0, 18))
+            fila.columnconfigure((0, 1), weight=1, uniform="tarjetas")
+            datos = [("Alumnos registrados", str(len(alumnos)), "Alumnos en el sistema", C_DIR("acento")),
+                     ("Alertas activas", str(len(ALERTAS_SEGUIMIENTO)), "Tres faltas o más", C_DIR("rojo"))]
+            for i, (t, v, d, color) in enumerate(datos):
+                caja_tarjeta(fila, t, v, d, color).grid(row=0, column=i, sticky="nsew", padx=5, pady=4)
+            marco_grafica_dir = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
+            marco_grafica_dir.pack(fill="x", padx=22, pady=(0, 16))
+            selector_grafica_var = tk.StringVar(value="1° A")
+            fila_grafica = tk.Frame(marco_grafica_dir, bg=C_DIR("tarjeta"))
+            fila_grafica.pack(fill="x", padx=14, pady=(10, 0))
+            etiqueta(fila_grafica, "Grupo:", 10, True, bg=C_DIR("tarjeta")).pack(side="left", padx=(0, 8))
+            zona_grafica = tk.Frame(marco_grafica_dir, bg=C_DIR("tarjeta"))
+            zona_grafica.pack(fill="x")
 
-   # Valentina Gutiérrez Romero: Diseñé y mejoré los botones de selección de grupo en el panel de Dirección, optimizando su presentación y funcionalidad.
+       # Valentina Gutiérrez Romero: Diseñé y mejoré los botones de selección de grupo en el panel de Dirección, optimizando su presentación y funcionalidad.
 
-        botones_grupos = {}
+            botones_grupos = {}
 
-        def actualizar_botones_grupos():
-            for grupo, boton in botones_grupos.items():
-                fondo, texto = colores_grupo(
+            def actualizar_botones_grupos():
+                for grupo, boton in botones_grupos.items():
+                    fondo, texto = colores_grupo(
+                        grupo,
+                        selector_grafica_var.get() == grupo
+                    )
+                    boton.configure(
+                        bg=fondo,
+                        fg=texto,
+                        activebackground=fondo,
+                        activeforeground=texto
+                    )
+
+            def actualizar_grafica_director(grupo):
+                selector_grafica_var.set(grupo)
+
+                for widget in zona_grafica.winfo_children():
+                    widget.destroy()
+
+                dibujar_grafica_asistencia(
+                    zona_grafica,
                     grupo,
-                    selector_grafica_var.get() == grupo
+                    REGISTROS_ASISTENCIA,
+                    {
+                        "tarjeta": C_DIR("tarjeta"),
+                        "texto": C_DIR("texto"),
+                        "borde": C_DIR("borde")
+                    }
                 )
-                boton.configure(
-                    bg=fondo,
-                    fg=texto,
-                    activebackground=fondo,
-                    activeforeground=texto
+
+                actualizar_botones_grupos()
+
+            for n in range(1, 7):
+                g = f"{n}° A"
+
+                boton = tk.Button(
+                    fila_grafica,
+                    text=g,
+                    command=lambda x=g: actualizar_grafica_director(x),
+                    font=("Segoe UI", 10, "bold"),
+                    relief="flat",
+                    bd=0,
+                    padx=18,
+                    pady=10,
+                    cursor="hand2"
                 )
 
-        def actualizar_grafica_director(grupo):
-            selector_grafica_var.set(grupo)
+                boton.pack(side="left", padx=4, pady=5)
+                botones_grupos[g] = boton
 
-            for widget in zona_grafica.winfo_children():
-                widget.destroy()
-
-            dibujar_grafica_asistencia(
-                zona_grafica,
-                grupo,
-                REGISTROS_ASISTENCIA,
-                {
-                    "tarjeta": C_DIR("tarjeta"),
-                    "texto": C_DIR("texto"),
-                    "borde": C_DIR("borde")
-                }
-            )
-
-            actualizar_botones_grupos()
-
-        for n in range(1, 7):
-            g = f"{n}° A"
-
-            boton = tk.Button(
-                fila_grafica,
-                text=g,
-                command=lambda x=g: actualizar_grafica_director(x),
-                font=("Segoe UI", 10, "bold"),
-                relief="flat",
-                bd=0,
-                padx=18,
-                pady=10,
-                cursor="hand2"
-            )
-
-            boton.pack(side="left", padx=4, pady=5)
-            botones_grupos[g] = boton
-
-        actualizar_grafica_director("1° A")
+            actualizar_grafica_director("1° A")
 
     def mostrar_asistencia():
-        limpiar_panel()
-        encabezado("Listas de asistencia", "Selecciona un grupo, elige un alumno y cambia su estado.")
-        controles = tk.Frame(panel, bg=C_DIR("fondo")); controles.pack(fill="x", padx=22, pady=(0, 12))
-        etiqueta(controles, "Grupo:", 10, True).pack(side="left", padx=(0, 8))
-        grupo_var = tk.StringVar(value="1° A")
-        botones_asistencia = {}
+            limpiar_panel()
+            encabezado("Listas de asistencia", "Selecciona un grupo, elige un alumno y cambia su estado.")
+            controles = tk.Frame(panel, bg=C_DIR("fondo")); controles.pack(fill="x", padx=22, pady=(0, 12))
+            etiqueta(controles, "Grupo:", 10, True).pack(side="left", padx=(0, 8))
+            grupo_var = tk.StringVar(value="1° A")
+            botones_asistencia = {}
 
-        def seleccionar_grupo(grupo):
-            grupo_var.set(grupo)
+            def seleccionar_grupo(grupo):
+                grupo_var.set(grupo)
+                cargar_grupo()
+                actualizar_botones_asistencia()
+
+            def actualizar_botones_asistencia():
+                for grupo, boton in botones_asistencia.items():
+                    fondo, texto = colores_grupo(
+                        grupo, grupo_var.get() == grupo
+                    )
+                    boton.configure(
+                        bg=fondo,
+                        fg=texto,
+                        activebackground=fondo,
+                        activeforeground=texto
+                    )
+
+            for n in range(1, 7):
+                grupo = f"{n}° A"
+
+                boton = tk.Button(
+                    controles,
+                    text=grupo,
+                    command=lambda g=grupo: seleccionar_grupo(g),
+                    font=("Segoe UI", 10, "bold"),
+                    relief="flat",
+                    bd=0,
+                    padx=14,
+                    pady=8,
+                    cursor="hand2"
+                )
+
+                boton.pack(side="left", padx=3)
+                botones_asistencia[grupo] = boton
+            tabla = crear_tabla(panel, ("No.", "Alumno", "Grupo", "Estado"), (55, 220, 100, 130))
+            def cargar_grupo(_event=None):
+                for item in tabla.get_children(): tabla.delete(item)
+                grupo = grupo_var.get()
+                for i, alumno in enumerate(grupos[grupo], 1):
+                    estado = obtener_estado_dia(alumno, grupo, date.today().isoformat())
+                    if estado == "Presente":
+                        estado = "Asistió"
+                    tabla.insert("", "end", iid=str(i), values=(i, alumno, grupo, estado),
+                                 tags=("ausente",) if estado in ("Falta", "Ausente") else ())
+                tabla.tag_configure("ausente", background="#F8C9D1", foreground="#A3122A")
+
+            def cambiar_estado():
+                seleccion = tabla.selection()
+                if not seleccion:
+                    messagebox.showwarning("Selecciona un alumno", "Selecciona un registro de la tabla."); return
+                iid = seleccion[0]
+                valores = tabla.item(iid, "values")
+                alumno, grupo = valores[1], valores[2]
+                estados = ["Presente", "Retardo", "Falta", "Justificada"]
+                estado_actual = obtener_estado_dia(alumno, grupo, date.today().isoformat())
+                if estado_actual == "Ausente":
+                    estado_actual = "Falta"
+                if estado_actual == "Asistió":
+                    estado_actual = "Presente"
+                if estado_actual not in estados:
+                    nuevo_estado = "Presente"
+                else:
+                    nuevo_estado = estados[(estados.index(estado_actual) + 1) % len(estados)]
+                registros[(grupo, alumno)] = nuevo_estado
+                estado_guardado = "Falta" if nuevo_estado == "Ausente" else nuevo_estado
+                if grupo == GRUPO_DOCENTE:
+                    anterior = next((r for r in reversed(REGISTROS_ASISTENCIA)
+                                     if r["nombre"] == alumno and r.get("grupo", GRUPO_DOCENTE) == grupo
+                                     and r["fecha"] == date.today().isoformat()), None)
+                    if anterior:
+                        estado_anterior = anterior["estado"]
+                        anterior["estado"] = estado_guardado
+                    else:
+                        estado_anterior = None
+                        REGISTROS_ASISTENCIA.append({"fecha": date.today().isoformat(), "nombre": alumno,
+                                                     "grupo": grupo, "estado": estado_guardado})
+                    al = next((x for x in ALUMNOS_COMPARTIDOS if x["nombre"] == alumno), None)
+                    if al:
+                        if estado_anterior == "Falta":
+                            al["faltas"] = max(0, al["faltas"] - 1)
+                        elif estado_anterior == "Presente":
+                            al["asistencias"] = max(0, al["asistencias"] - 1)
+                        elif estado_anterior == "Retardo":
+                            al["retardos"] = max(0, al["retardos"] - 1)
+                        if estado_guardado == "Falta":
+                            al["faltas"] += 1
+                        elif estado_guardado == "Presente":
+                            al["asistencias"] += 1
+                        elif estado_guardado == "Retardo":
+                            al["retardos"] += 1
+                        actualizar_alerta_alumno(al, grupo)
+                if grupo != GRUPO_DOCENTE:
+                    registro_global = next((r for r in reversed(REGISTROS_ASISTENCIA)
+                                            if r.get("nombre") == alumno and r.get("grupo") == grupo
+                                            and r.get("fecha") == date.today().isoformat()), None)
+                    if registro_global:
+                        registro_global["estado"] = estado_guardado
+                    else:
+                        REGISTROS_ASISTENCIA.append({"fecha": date.today().isoformat(),
+                                                     "nombre": alumno, "grupo": grupo,
+                                                     "estado": estado_guardado})
+                guardar_datos()
+                tabla.item(iid, values=(valores[0], alumno, grupo, nuevo_estado),
+                           tags=("ausente",) if nuevo_estado in ("Ausente", "Falta") else ())
             cargar_grupo()
             actualizar_botones_asistencia()
-
-        def actualizar_botones_asistencia():
-            for grupo, boton in botones_asistencia.items():
-                fondo, texto = colores_grupo(
-                    grupo, grupo_var.get() == grupo
-                )
-                boton.configure(
-                    bg=fondo,
-                    fg=texto,
-                    activebackground=fondo,
-                    activeforeground=texto
-                )
-
-        for n in range(1, 7):
-            grupo = f"{n}° A"
-
-            boton = tk.Button(
-                controles,
-                text=grupo,
-                command=lambda g=grupo: seleccionar_grupo(g),
-                font=("Segoe UI", 10, "bold"),
-                relief="flat",
-                bd=0,
-                padx=14,
-                pady=8,
-                cursor="hand2"
-            )
-
-            boton.pack(side="left", padx=3)
-            botones_asistencia[grupo] = boton
-        tabla = crear_tabla(panel, ("No.", "Alumno", "Grupo", "Estado"), (55, 220, 100, 130))
-        def cargar_grupo(_event=None):
-            for item in tabla.get_children(): tabla.delete(item)
-            grupo = grupo_var.get()
-            for i, alumno in enumerate(grupos[grupo], 1):
-                estado = obtener_estado_dia(alumno, grupo, date.today().isoformat())
-                if estado == "Presente":
-                    estado = "Asistió"
-                tabla.insert("", "end", iid=str(i), values=(i, alumno, grupo, estado),
-                             tags=("ausente",) if estado in ("Falta", "Ausente") else ())
-            tabla.tag_configure("ausente", background="#F8C9D1", foreground="#A3122A")
-
-        def cambiar_estado():
-            seleccion = tabla.selection()
-            if not seleccion:
-                messagebox.showwarning("Selecciona un alumno", "Selecciona un registro de la tabla."); return
-            iid = seleccion[0]
-            valores = tabla.item(iid, "values")
-            alumno, grupo = valores[1], valores[2]
-            estados = ["Presente", "Retardo", "Falta", "Justificada"]
-            estado_actual = obtener_estado_dia(alumno, grupo, date.today().isoformat())
-            if estado_actual == "Ausente":
-                estado_actual = "Falta"
-            if estado_actual == "Asistió":
-                estado_actual = "Presente"
-            if estado_actual not in estados:
-                nuevo_estado = "Presente"
-            else:
-                nuevo_estado = estados[(estados.index(estado_actual) + 1) % len(estados)]
-            registros[(grupo, alumno)] = nuevo_estado
-            estado_guardado = "Falta" if nuevo_estado == "Ausente" else nuevo_estado
-            if grupo == GRUPO_DOCENTE:
-                anterior = next((r for r in reversed(REGISTROS_ASISTENCIA)
-                                 if r["nombre"] == alumno and r.get("grupo", GRUPO_DOCENTE) == grupo
-                                 and r["fecha"] == date.today().isoformat()), None)
-                if anterior:
-                    estado_anterior = anterior["estado"]
-                    anterior["estado"] = estado_guardado
-                else:
-                    estado_anterior = None
-                    REGISTROS_ASISTENCIA.append({"fecha": date.today().isoformat(), "nombre": alumno,
-                                                 "grupo": grupo, "estado": estado_guardado})
-                al = next((x for x in ALUMNOS_COMPARTIDOS if x["nombre"] == alumno), None)
-                if al:
-                    if estado_anterior == "Falta":
-                        al["faltas"] = max(0, al["faltas"] - 1)
-                    elif estado_anterior == "Presente":
-                        al["asistencias"] = max(0, al["asistencias"] - 1)
-                    elif estado_anterior == "Retardo":
-                        al["retardos"] = max(0, al["retardos"] - 1)
-                    if estado_guardado == "Falta":
-                        al["faltas"] += 1
-                    elif estado_guardado == "Presente":
-                        al["asistencias"] += 1
-                    elif estado_guardado == "Retardo":
-                        al["retardos"] += 1
-                    actualizar_alerta_alumno(al, grupo)
-            if grupo != GRUPO_DOCENTE:
-                registro_global = next((r for r in reversed(REGISTROS_ASISTENCIA)
-                                        if r.get("nombre") == alumno and r.get("grupo") == grupo
-                                        and r.get("fecha") == date.today().isoformat()), None)
-                if registro_global:
-                    registro_global["estado"] = estado_guardado
-                else:
-                    REGISTROS_ASISTENCIA.append({"fecha": date.today().isoformat(),
-                                                 "nombre": alumno, "grupo": grupo,
-                                                 "estado": estado_guardado})
-            guardar_datos()
-            tabla.item(iid, values=(valores[0], alumno, grupo, nuevo_estado),
-                       tags=("ausente",) if nuevo_estado in ("Ausente", "Falta") else ())
-        cargar_grupo()
-        actualizar_botones_asistencia()
-        boton_padre(panel, "Cambiar estado del seleccionado", cambiar_estado).pack(anchor="e", padx=22, pady=(0, 18))
+            boton_padre(panel, "Cambiar estado del seleccionado", cambiar_estado).pack(anchor="e", padx=22, pady=(0, 18))
 
     def mostrar_registro_masivo():
-        limpiar_panel()
-        encabezado(
-            "Registro de alumnos",
-            "Registra alumnos por grado. Escribe un nombre por renglón y selecciona el grupo correspondiente."
-        )
-
-        tarjeta = tk.Frame(panel, bg=C_DIR("tarjeta"),
-                           highlightbackground=C_DIR("borde"), highlightthickness=1)
-        tarjeta.pack(fill="x", padx=22, pady=(0, 16))
-
-        etiqueta(tarjeta, "DATOS DEL REGISTRO", 11, True,
-                 bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
-
-        fila_grupo = tk.Frame(tarjeta, bg=C_DIR("tarjeta"))
-        fila_grupo.pack(fill="x", padx=16, pady=(0, 10))
-        etiqueta(fila_grupo, "Grado y grupo:", 10, True,
-                 bg=C_DIR("tarjeta")).pack(side="left", padx=(0, 10))
-
-        grupo_var = tk.StringVar(value="1° A")
-        selector = ttk.Combobox(
-            fila_grupo, textvariable=grupo_var,
-            values=[f"{n}° A" for n in range(1, 7)],
-            state="readonly", width=14, font=("Segoe UI", 10)
-        )
-        selector.pack(side="left")
-
-        etiqueta(tarjeta, "Nombres de los alumnos (uno por línea):", 10, True,
-                 bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(2, 6))
-
-        entrada_nombres = tk.Text(
-            tarjeta, height=8, font=("Segoe UI", 10),
-            bg=C_DIR("campo"), fg=C_DIR("texto_campo"),
-            insertbackground=C_DIR("texto_campo"), relief="flat",
-            wrap="word", padx=10, pady=9
-        )
-        entrada_nombres.pack(fill="x", padx=16, pady=(0, 10))
-
-        etiqueta(tarjeta,
-                 "Puedes pegar una lista completa. Los nombres repetidos dentro del mismo grupo no se duplicarán.",
-                 9, color=C_DIR("secundario"), bg=C_DIR("tarjeta"),
-                 wraplength=850, justify="left").pack(anchor="w", padx=16, pady=(0, 12))
-
-        resumen = tk.Frame(panel, bg=C_DIR("fondo"))
-        resumen.pack(fill="x", padx=22, pady=(0, 10))
-
-        etiqueta(panel, "ALUMNOS REGISTRADOS EN EL GRUPO", 11, True).pack(
-            anchor="w", padx=22, pady=(2, 8)
-        )
-
-        tabla = crear_tabla(panel, ("No.", "Nombre del alumno", "Grado y grupo"),
-                            (65, 360, 150))
-
-        def actualizar_tabla(_event=None):
-            grupo = grupo_var.get()
-            for item in tabla.get_children():
-                tabla.delete(item)
-            nombres = grupos.get(grupo, [])
-            for numero, nombre in enumerate(nombres, 1):
-                tabla.insert("", "end", values=(numero, nombre, grupo))
-            for widget in resumen.winfo_children():
-                widget.destroy()
-            caja_tarjeta(
-                resumen, "TOTAL DE ALUMNOS", str(len(nombres)),
-                f"Registrados en {grupo}", C_DIR("acento")
-            ).pack(fill="x")
-
-        def guardar_registro_masivo():
-            grupo = grupo_var.get()
-            texto = entrada_nombres.get("1.0", tk.END)
-            nuevos = []
-            for linea in texto.splitlines():
-                nombre = " ".join(linea.strip().split())
-                if nombre and nombre.casefold() not in {
-                    existente.casefold() for existente in grupos.get(grupo, [])
-                } and nombre.casefold() not in {x.casefold() for x in nuevos}:
-                    nuevos.append(nombre)
-
-            if not nuevos:
-                messagebox.showwarning(
-                    "Sin nombres nuevos",
-                    "Escribe al menos un nombre que todavía no esté registrado en este grupo."
-                )
-                return
-
-            grupos.setdefault(grupo, [])
-            grupos[grupo].extend(nuevos)
-            GRUPOS_ESCOLARES[grupo] = list(grupos[grupo])
-            for nombre in nuevos:
-                registros[(grupo, nombre)] = "Sin registro"
-
-            alumnos[:] = [nombre for lista in grupos.values() for nombre in lista]
-            guardar_datos()
-            entrada_nombres.delete("1.0", tk.END)
-            actualizar_tabla()
-            messagebox.showinfo(
-                "Registro completado",
-                f"Se registraron {len(nuevos)} alumnos en {grupo}."
+            limpiar_panel()
+            encabezado(
+                "Registro de alumnos",
+                "Registra alumnos por grado. Escribe un nombre por renglón y selecciona el grupo correspondiente."
             )
 
-        selector.bind("<<ComboboxSelected>>", actualizar_tabla)
-        boton_padre(tarjeta, "Guardar alumnos", guardar_registro_masivo).pack(
-            anchor="e", padx=16, pady=(0, 15)
-        )
-        actualizar_tabla()
+            tarjeta = tk.Frame(panel, bg=C_DIR("tarjeta"),
+                               highlightbackground=C_DIR("borde"), highlightthickness=1)
+            tarjeta.pack(fill="x", padx=22, pady=(0, 16))
+
+            etiqueta(tarjeta, "DATOS DEL REGISTRO", 11, True,
+                     bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
+
+            fila_grupo = tk.Frame(tarjeta, bg=C_DIR("tarjeta"))
+            fila_grupo.pack(fill="x", padx=16, pady=(0, 10))
+            etiqueta(fila_grupo, "Grado y grupo:", 10, True,
+                     bg=C_DIR("tarjeta")).pack(side="left", padx=(0, 10))
+
+            grupo_var = tk.StringVar(value="1° A")
+            selector = ttk.Combobox(
+                fila_grupo, textvariable=grupo_var,
+                values=[f"{n}° A" for n in range(1, 7)],
+                state="readonly", width=14, font=("Segoe UI", 10)
+            )
+            selector.pack(side="left")
+
+            etiqueta(tarjeta, "Nombres de los alumnos (uno por línea):", 10, True,
+                     bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(2, 6))
+
+            entrada_nombres = tk.Text(
+                tarjeta, height=8, font=("Segoe UI", 10),
+                bg=C_DIR("campo"), fg=C_DIR("texto_campo"),
+                insertbackground=C_DIR("texto_campo"), relief="flat",
+                wrap="word", padx=10, pady=9
+            )
+            entrada_nombres.pack(fill="x", padx=16, pady=(0, 10))
+
+            etiqueta(tarjeta,
+                     "Puedes pegar una lista completa. Los nombres repetidos dentro del mismo grupo no se duplicarán.",
+                     9, color=C_DIR("secundario"), bg=C_DIR("tarjeta"),
+                     wraplength=850, justify="left").pack(anchor="w", padx=16, pady=(0, 12))
+
+            resumen = tk.Frame(panel, bg=C_DIR("fondo"))
+            resumen.pack(fill="x", padx=22, pady=(0, 10))
+
+            etiqueta(panel, "ALUMNOS REGISTRADOS EN EL GRUPO", 11, True).pack(
+                anchor="w", padx=22, pady=(2, 8)
+            )
+
+            tabla = crear_tabla(panel, ("No.", "Nombre del alumno", "Grado y grupo"),
+                                (65, 360, 150))
+
+            def actualizar_tabla(_event=None):
+                grupo = grupo_var.get()
+                for item in tabla.get_children():
+                    tabla.delete(item)
+                nombres = grupos.get(grupo, [])
+                for numero, nombre in enumerate(nombres, 1):
+                    tabla.insert("", "end", values=(numero, nombre, grupo))
+                for widget in resumen.winfo_children():
+                    widget.destroy()
+                caja_tarjeta(
+                    resumen, "TOTAL DE ALUMNOS", str(len(nombres)),
+                    f"Registrados en {grupo}", C_DIR("acento")
+                ).pack(fill="x")
+
+            def guardar_registro_masivo():
+                grupo = grupo_var.get()
+                texto = entrada_nombres.get("1.0", tk.END)
+                nuevos = []
+                for linea in texto.splitlines():
+                    nombre = " ".join(linea.strip().split())
+                    if nombre and nombre.casefold() not in {
+                        existente.casefold() for existente in grupos.get(grupo, [])
+                    } and nombre.casefold() not in {x.casefold() for x in nuevos}:
+                        nuevos.append(nombre)
+
+                if not nuevos:
+                    messagebox.showwarning(
+                        "Sin nombres nuevos",
+                        "Escribe al menos un nombre que todavía no esté registrado en este grupo."
+                    )
+                    return
+
+                grupos.setdefault(grupo, [])
+                grupos[grupo].extend(nuevos)
+                GRUPOS_ESCOLARES[grupo] = list(grupos[grupo])
+                for nombre in nuevos:
+                    registros[(grupo, nombre)] = "Sin registro"
+
+                alumnos[:] = [nombre for lista in grupos.values() for nombre in lista]
+                guardar_datos()
+                entrada_nombres.delete("1.0", tk.END)
+                actualizar_tabla()
+                messagebox.showinfo(
+                    "Registro completado",
+                    f"Se registraron {len(nuevos)} alumnos en {grupo}."
+                )
+
+            selector.bind("<<ComboboxSelected>>", actualizar_tabla)
+            boton_padre(tarjeta, "Guardar alumnos", guardar_registro_masivo).pack(
+                anchor="e", padx=16, pady=(0, 15)
+            )
+            actualizar_tabla()
 
     def mostrar_alertas():
-        limpiar_panel()
-        encabezado("Alertas de seguimiento", "Alumnos que acumularon tres faltas o más.")
-        resumen = tk.Frame(panel, bg=C_DIR("fondo"))
-        resumen.pack(fill="x", padx=22, pady=(0, 12))
-        caja_tarjeta(resumen, "ALERTAS ACTIVAS", str(len(ALERTAS_SEGUIMIENTO)),
-                     "Requieren revisión de dirección", C_DIR("rojo")).pack(fill="x")
-        tabla = crear_tabla(panel, ("Alumno", "Grupo", "Faltas", "Estado", "Fecha"),
-                            (220, 90, 80, 210, 120))
-        tabla.tag_configure("alerta", background="#F8C9D1", foreground="#A3122A")
-        for alerta in ALERTAS_SEGUIMIENTO:
-            tabla.insert("", "end", values=(alerta["nombre"], alerta["grupo"],
-                          alerta["faltas"], alerta["estado"], alerta["fecha"]), tags=("alerta",))
-        if not ALERTAS_SEGUIMIENTO:
-            etiqueta(panel, "No hay alumnos con tres faltas registradas.", 11,
-                     color=C_DIR("verde")).pack(anchor="w", padx=22, pady=12)
+            limpiar_panel()
+            encabezado("Alertas de seguimiento", "Alumnos que acumularon tres faltas o más.")
+            resumen = tk.Frame(panel, bg=C_DIR("fondo"))
+            resumen.pack(fill="x", padx=22, pady=(0, 12))
+            caja_tarjeta(resumen, "ALERTAS ACTIVAS", str(len(ALERTAS_SEGUIMIENTO)),
+                         "Requieren revisión de dirección", C_DIR("rojo")).pack(fill="x")
+            tabla = crear_tabla(panel, ("Alumno", "Grupo", "Faltas", "Estado", "Fecha"),
+                                (220, 90, 80, 210, 120))
+            tabla.tag_configure("alerta", background="#F8C9D1", foreground="#A3122A")
+            for alerta in ALERTAS_SEGUIMIENTO:
+                tabla.insert("", "end", values=(alerta["nombre"], alerta["grupo"],
+                              alerta["faltas"], alerta["estado"], alerta["fecha"]), tags=("alerta",))
+            if not ALERTAS_SEGUIMIENTO:
+                etiqueta(panel, "No hay alumnos con tres faltas registradas.", 11,
+                         color=C_DIR("verde")).pack(anchor="w", padx=22, pady=12)
 
-    # Valentina Gutierres Romero y Marina Itzel Juárez Nava: crear, guardar y visualizar contraseñas desde Dirección.
+        # Valentina Gutierres Romero y Marina Itzel Juárez Nava: crear, guardar y visualizar contraseñas desde Dirección.
     def mostrar_contrasenas():
-        limpiar_panel()
-        encabezado("Administración de usuarios",
-                   "Registra usuarios, asigna una contraseña y selecciona el grupo al que tendrán acceso.")
-        tarjeta_claves = tk.Frame(panel, bg=C_DIR("tarjeta"),
-                                  highlightbackground=C_DIR("borde"), highlightthickness=1)
-        tarjeta_claves.pack(fill="both", expand=True, padx=22, pady=(0, 18))
+            limpiar_panel()
+            encabezado("Administración de usuarios",
+                       "Registra usuarios, asigna una contraseña y selecciona el grupo al que tendrán acceso.")
+            tarjeta_claves = tk.Frame(panel, bg=C_DIR("tarjeta"),
+                                      highlightbackground=C_DIR("borde"), highlightthickness=1)
+            tarjeta_claves.pack(fill="both", expand=True, padx=22, pady=(0, 18))
 
-        etiqueta(tarjeta_claves, "REGISTRAR USUARIO", 12, True,
-                 bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
-        formulario = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
-        formulario.pack(fill="x", padx=16, pady=(0, 14))
-        formulario.columnconfigure(1, weight=1)
-        formulario.columnconfigure(3, weight=1)
+            etiqueta(tarjeta_claves, "REGISTRAR USUARIO", 12, True,
+                     bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
+            formulario = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
+            formulario.pack(fill="x", padx=16, pady=(0, 14))
+            formulario.columnconfigure(1, weight=1)
+            formulario.columnconfigure(3, weight=1)
 
-        grupos_db = ejecutar_consulta(
-            "SELECT id_grupo, grado, grupo FROM grupos ORDER BY id_grupo", obtener=True
-        ) or []
-        if not grupos_db:
-            etiqueta(formulario, "No se encontraron grupos en la base de datos.", 11,
-                     color=C_DIR("rojo"), bg=C_DIR("tarjeta")).grid(row=0, column=0, sticky="w")
-            return
-
-        opciones_grupo = {}
-        for info in grupos_db:
-            grado = str(info["grado"])
-            letra = str(info["grupo"])
-            numero = next((n for n, nombre in GRADOS_DB.items()
-                           if nombre.lower() == grado.lower()), None)
-            nombre_grupo = f"{numero}° {letra}" if numero else f"{grado} {letra}"
-            opciones_grupo[nombre_grupo] = int(info["id_grupo"])
-
-        etiqueta(formulario, "Usuario:", 10, True, bg=C_DIR("tarjeta")).grid(
-            row=0, column=0, sticky="w", padx=(0, 8), pady=6)
-        entrada_usuario_admin = ttk.Entry(formulario, font=("Segoe UI", 10))
-        entrada_usuario_admin.grid(row=0, column=1, sticky="ew", padx=(0, 14), pady=6)
-
-        etiqueta(formulario, "Contraseña:", 10, True, bg=C_DIR("tarjeta")).grid(
-            row=0, column=2, sticky="w", padx=(0, 8), pady=6)
-        entrada_clave_admin = ttk.Entry(formulario, font=("Segoe UI", 10), show="•")
-        entrada_clave_admin.grid(row=0, column=3, sticky="ew", pady=6)
-
-        etiqueta(formulario, "Grupo asignado:", 10, True, bg=C_DIR("tarjeta")).grid(
-            row=1, column=0, sticky="w", padx=(0, 8), pady=6)
-        selector_grupo_admin = ttk.Combobox(
-            formulario, state="readonly", values=list(opciones_grupo),
-            font=("Segoe UI", 10))
-        selector_grupo_admin.grid(row=1, column=1, sticky="ew", padx=(0, 14), pady=6)
-        if opciones_grupo:
-            selector_grupo_admin.current(0)
-
-        def guardar_usuario_admin():
-            nombre_usuario = entrada_usuario_admin.get().strip()
-            clave = entrada_clave_admin.get()
-            grupo_elegido = selector_grupo_admin.get()
-            if not nombre_usuario or not clave or not grupo_elegido:
-                messagebox.showwarning("Datos incompletos",
-                                       "Escribe el usuario, la contraseña y selecciona un grupo.")
-                return
-            if len(clave) < 4:
-                messagebox.showwarning("Contraseña no válida",
-                                       "La contraseña debe tener al menos cuatro caracteres.")
-                return
-            id_grupo = opciones_grupo.get(grupo_elegido)
-            duplicado = ejecutar_consulta(
-                "SELECT id_acceso FROM accesos_sistema WHERE usuario=%s",
-                (nombre_usuario,), obtener=True
+            grupos_db = ejecutar_consulta(
+                "SELECT id_grupo, grado, grupo FROM grupos ORDER BY id_grupo", obtener=True
             ) or []
-            if duplicado:
-                messagebox.showwarning("Usuario existente",
-                                       "Ese nombre de usuario ya está registrado. Elige otro.")
+            if not grupos_db:
+                etiqueta(formulario, "No se encontraron grupos en la base de datos.", 11,
+                         color=C_DIR("rojo"), bg=C_DIR("tarjeta")).grid(row=0, column=0, sticky="w")
                 return
-            ok = ejecutar_consulta(
-                """INSERT INTO accesos_sistema
-                   (tipo,id_grupo,usuario,clave_hash,clave_visible)
-                   VALUES ('docente',%s,%s,%s,%s)""",
-                (id_grupo, nombre_usuario, hash_clave(clave), clave)
-            )
-            if ok:
-                entrada_usuario_admin.delete(0, tk.END)
-                entrada_clave_admin.delete(0, tk.END)
-                selector_grupo_admin.current(0)
-                actualizar_lista_usuarios()
-                messagebox.showinfo("Usuario registrado",
-                                    f"El usuario {nombre_usuario} quedó asignado al grupo {grupo_elegido}.")
 
-        boton_registrar = tk.Button(
-            formulario, text="＋ Registrar usuario", command=guardar_usuario_admin,
-            font=("Segoe UI", 9, "bold"), relief="flat", bd=0, cursor="hand2",
-            bg=C_DIR("acento"), fg=C_DIR("boton_texto"), padx=13, pady=8)
-        boton_registrar.grid(row=1, column=3, sticky="e", pady=6)
-
-        tk.Frame(tarjeta_claves, bg=C_DIR("borde"), height=1).pack(fill="x", padx=16, pady=8)
-        etiqueta(tarjeta_claves, "USUARIOS REGISTRADOS", 12, True,
-                 bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(6, 8))
-
-        marco_tabla = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
-        marco_tabla.pack(fill="both", expand=True, padx=16, pady=(0, 14))
-        columnas = ("usuario", "grupo", "contrasena")
-        tabla_usuarios = ttk.Treeview(marco_tabla, columns=columnas, show="headings", height=9)
-        tabla_usuarios.heading("usuario", text="Usuario")
-        tabla_usuarios.heading("grupo", text="Grupo asignado")
-        tabla_usuarios.heading("contrasena", text="Contraseña")
-        tabla_usuarios.column("usuario", width=220, anchor="w")
-        tabla_usuarios.column("grupo", width=160, anchor="center")
-        tabla_usuarios.column("contrasena", width=220, anchor="center")
-        scroll_usuarios = ttk.Scrollbar(marco_tabla, orient="vertical",
-                                        command=tabla_usuarios.yview)
-        tabla_usuarios.configure(yscrollcommand=scroll_usuarios.set)
-        tabla_usuarios.pack(side="left", fill="both", expand=True)
-        scroll_usuarios.pack(side="right", fill="y")
-
-        def actualizar_lista_usuarios():
-            for item in tabla_usuarios.get_children():
-                tabla_usuarios.delete(item)
-            filas = ejecutar_consulta(
-                """SELECT a.id_acceso,a.usuario,a.clave_visible,g.grado,g.grupo
-                   FROM accesos_sistema a
-                   LEFT JOIN grupos g ON g.id_grupo=a.id_grupo
-                   WHERE a.tipo='docente' ORDER BY a.usuario""", obtener=True
-            ) or []
-            for fila in filas:
-                grado = str(fila.get("grado") or "")
-                letra = str(fila.get("grupo") or "")
+            opciones_grupo = {}
+            for info in grupos_db:
+                grado = str(info["grado"])
+                letra = str(info["grupo"])
                 numero = next((n for n, nombre in GRADOS_DB.items()
                                if nombre.lower() == grado.lower()), None)
-                grupo_txt = f"{numero}° {letra}" if numero else f"{grado} {letra}"
-                tabla_usuarios.insert("", "end", iid=str(fila["id_acceso"]),
-                                      values=(fila["usuario"], grupo_txt,
-                                              fila.get("clave_visible") or "••••••••"))
+                nombre_grupo = f"{numero}° {letra}" if numero else f"{grado} {letra}"
+                opciones_grupo[nombre_grupo] = int(info["id_grupo"])
 
-        def eliminar_usuario_admin():
-            seleccion = tabla_usuarios.selection()
-            if not seleccion:
-                messagebox.showwarning("Sin selección", "Selecciona un usuario de la lista.")
-                return
-            item = tabla_usuarios.item(seleccion[0])
-            nombre = item["values"][0]
-            if not messagebox.askyesno("Eliminar usuario",
-                                       f"¿Deseas eliminar el acceso de {nombre}?"):
-                return
-            ok = ejecutar_consulta(
-                "DELETE FROM accesos_sistema WHERE id_acceso=%s AND tipo='docente'",
-                (int(seleccion[0]),))
-            if ok:
-                actualizar_lista_usuarios()
-                messagebox.showinfo("Usuario eliminado", f"Se eliminó el acceso de {nombre}.")
+            etiqueta(formulario, "Usuario:", 10, True, bg=C_DIR("tarjeta")).grid(
+                row=0, column=0, sticky="w", padx=(0, 8), pady=6)
+            entrada_usuario_admin = ttk.Entry(formulario, font=("Segoe UI", 10))
+            entrada_usuario_admin.grid(row=0, column=1, sticky="ew", padx=(0, 14), pady=6)
 
-        fila_acciones = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
-        fila_acciones.pack(fill="x", padx=16, pady=(0, 14))
-        tk.Button(fila_acciones, text="Eliminar usuario seleccionado",
-                  command=eliminar_usuario_admin, font=("Segoe UI", 9, "bold"),
-                  relief="flat", bd=0, cursor="hand2", bg=C_DIR("rojo"),
-                  fg="#FFFFFF", padx=12, pady=8).pack(side="left")
+            etiqueta(formulario, "Contraseña:", 10, True, bg=C_DIR("tarjeta")).grid(
+                row=0, column=2, sticky="w", padx=(0, 8), pady=6)
+            entrada_clave_admin = ttk.Entry(formulario, font=("Segoe UI", 10), show="•")
+            entrada_clave_admin.grid(row=0, column=3, sticky="ew", pady=6)
 
-        actualizar_lista_usuarios()
+            etiqueta(formulario, "Grupo asignado:", 10, True, bg=C_DIR("tarjeta")).grid(
+                row=1, column=0, sticky="w", padx=(0, 8), pady=6)
+            selector_grupo_admin = ttk.Combobox(
+                formulario, state="readonly", values=list(opciones_grupo),
+                font=("Segoe UI", 10))
+            selector_grupo_admin.grid(row=1, column=1, sticky="ew", padx=(0, 14), pady=6)
+            if opciones_grupo:
+                selector_grupo_admin.current(0)
+
+            def guardar_usuario_admin():
+                nombre_usuario = entrada_usuario_admin.get().strip()
+                clave = entrada_clave_admin.get()
+                grupo_elegido = selector_grupo_admin.get()
+                if not nombre_usuario or not clave or not grupo_elegido:
+                    messagebox.showwarning("Datos incompletos",
+                                           "Escribe el usuario, la contraseña y selecciona un grupo.")
+                    return
+                if len(clave) < 4:
+                    messagebox.showwarning("Contraseña no válida",
+                                           "La contraseña debe tener al menos cuatro caracteres.")
+                    return
+                id_grupo = opciones_grupo.get(grupo_elegido)
+                duplicado = ejecutar_consulta(
+                    "SELECT id_acceso FROM accesos_sistema WHERE usuario=%s",
+                    (nombre_usuario,), obtener=True
+                ) or []
+                if duplicado:
+                    messagebox.showwarning("Usuario existente",
+                                           "Ese nombre de usuario ya está registrado. Elige otro.")
+                    return
+                ok = ejecutar_consulta(
+                    """INSERT INTO accesos_sistema
+                       (tipo,id_grupo,usuario,clave_hash,clave_visible)
+                       VALUES ('docente',%s,%s,%s,%s)""",
+                    (id_grupo, nombre_usuario, hash_clave(clave), clave)
+                )
+                if ok:
+                    entrada_usuario_admin.delete(0, tk.END)
+                    entrada_clave_admin.delete(0, tk.END)
+                    selector_grupo_admin.current(0)
+                    actualizar_lista_usuarios()
+                    messagebox.showinfo("Usuario registrado",
+                                        f"El usuario {nombre_usuario} quedó asignado al grupo {grupo_elegido}.")
+
+            boton_registrar = tk.Button(
+                formulario, text="＋ Registrar usuario", command=guardar_usuario_admin,
+                font=("Segoe UI", 9, "bold"), relief="flat", bd=0, cursor="hand2",
+                bg=C_DIR("acento"), fg=C_DIR("boton_texto"), padx=13, pady=8)
+            boton_registrar.grid(row=1, column=3, sticky="e", pady=6)
+
+            tk.Frame(tarjeta_claves, bg=C_DIR("borde"), height=1).pack(fill="x", padx=16, pady=8)
+            etiqueta(tarjeta_claves, "USUARIOS REGISTRADOS", 12, True,
+                     bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(6, 8))
+
+            marco_tabla = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
+            marco_tabla.pack(fill="both", expand=True, padx=16, pady=(0, 14))
+            columnas = ("usuario", "grupo", "contrasena")
+            tabla_usuarios = ttk.Treeview(marco_tabla, columns=columnas, show="headings", height=9)
+            tabla_usuarios.heading("usuario", text="Usuario")
+            tabla_usuarios.heading("grupo", text="Grupo asignado")
+            tabla_usuarios.heading("contrasena", text="Contraseña")
+            tabla_usuarios.column("usuario", width=220, anchor="w")
+            tabla_usuarios.column("grupo", width=160, anchor="center")
+            tabla_usuarios.column("contrasena", width=220, anchor="center")
+            scroll_usuarios = ttk.Scrollbar(marco_tabla, orient="vertical",
+                                            command=tabla_usuarios.yview)
+            tabla_usuarios.configure(yscrollcommand=scroll_usuarios.set)
+            tabla_usuarios.pack(side="left", fill="both", expand=True)
+            scroll_usuarios.pack(side="right", fill="y")
+
+            def actualizar_lista_usuarios():
+                for item in tabla_usuarios.get_children():
+                    tabla_usuarios.delete(item)
+                filas = ejecutar_consulta(
+                    """SELECT a.id_acceso,a.usuario,a.clave_visible,g.grado,g.grupo
+                       FROM accesos_sistema a
+                       LEFT JOIN grupos g ON g.id_grupo=a.id_grupo
+                       WHERE a.tipo='docente' ORDER BY a.usuario""", obtener=True
+                ) or []
+                for fila in filas:
+                    grado = str(fila.get("grado") or "")
+                    letra = str(fila.get("grupo") or "")
+                    numero = next((n for n, nombre in GRADOS_DB.items()
+                                   if nombre.lower() == grado.lower()), None)
+                    grupo_txt = f"{numero}° {letra}" if numero else f"{grado} {letra}"
+                    tabla_usuarios.insert("", "end", iid=str(fila["id_acceso"]),
+                                          values=(fila["usuario"], grupo_txt,
+                                                  fila.get("clave_visible") or "••••••••"))
+
+            def eliminar_usuario_admin():
+                seleccion = tabla_usuarios.selection()
+                if not seleccion:
+                    messagebox.showwarning("Sin selección", "Selecciona un usuario de la lista.")
+                    return
+                item = tabla_usuarios.item(seleccion[0])
+                nombre = item["values"][0]
+                if not messagebox.askyesno("Eliminar usuario",
+                                           f"¿Deseas eliminar el acceso de {nombre}?"):
+                    return
+                ok = ejecutar_consulta(
+                    "DELETE FROM accesos_sistema WHERE id_acceso=%s AND tipo='docente'",
+                    (int(seleccion[0]),))
+                if ok:
+                    actualizar_lista_usuarios()
+                    messagebox.showinfo("Usuario eliminado", f"Se eliminó el acceso de {nombre}.")
+
+            fila_acciones = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
+            fila_acciones.pack(fill="x", padx=16, pady=(0, 14))
+            tk.Button(fila_acciones, text="Eliminar usuario seleccionado",
+                      command=eliminar_usuario_admin, font=("Segoe UI", 9, "bold"),
+                      relief="flat", bd=0, cursor="hand2", bg=C_DIR("rojo"),
+                      fg="#FFFFFF", padx=12, pady=8).pack(side="left")
+
+            actualizar_lista_usuarios()
 
     def mostrar_calendario():
-        limpiar_panel()
-        encabezado("Calendario escolar", "Consulta el mes actual y abre el calendario institucional en PDF.")
-        fila_pdf = tk.Frame(panel, bg=C_DIR("fondo"))
-        fila_pdf.pack(fill="x", padx=22, pady=(0, 12))
-        boton_padre(fila_pdf, "SELECCIONAR CALENDARIO PDF", seleccionar_calendario_pdf).pack(side="left", padx=(0, 8))
-        boton_padre(fila_pdf, "ABRIR CALENDARIO PDF", abrir_calendario_pdf, C_DIR("verde"), "#FFFFFF").pack(side="left")
-        ahora = datetime.now()
-        marco = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
-        marco.pack(fill="x", padx=22, pady=(0, 16))
-        meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
-        etiqueta(marco, f"{meses[ahora.month - 1].upper()} {ahora.year}", 17, True, bg=C_DIR("tarjeta")).pack(pady=14)
-        grid = tk.Frame(marco, bg=C_DIR("tarjeta")); grid.pack(fill="x", padx=10, pady=(0, 12))
-        for col, dia in enumerate(["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]):
-            tk.Label(grid, text=dia, bg=C_DIR("tabla_cabecera"), fg=C_DIR("texto"), font=("Segoe UI", 9, "bold"), pady=8).grid(row=0, column=col, sticky="nsew", padx=2, pady=2)
-            grid.columnconfigure(col, weight=1, uniform="dias")
-        for f, semana in enumerate(calendar.monthcalendar(ahora.year, ahora.month), 1):
-            for col, numero in enumerate(semana):
-                fondo = C_DIR("seleccion") if numero == ahora.day else C_DIR("tarjeta")
-                tk.Label(grid, text=str(numero) if numero else "", bg=fondo, fg=C_DIR("texto"), font=("Segoe UI", 10), height=2, highlightbackground=C_DIR("borde"), highlightthickness=1).grid(row=f, column=col, sticky="nsew", padx=2, pady=2)
-        form = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
-        form.pack(fill="x", padx=22, pady=(0, 18))
-        etiqueta(form, "Agregar evento", 12, True, bg=C_DIR("tarjeta")).pack(anchor="w", padx=14, pady=(12, 6))
-        fila = tk.Frame(form, bg=C_DIR("tarjeta")); fila.pack(fill="x", padx=14, pady=(0, 12))
-        fila.columnconfigure(0, weight=1)
-        ent_evento = ttk.Entry(fila, font=("Segoe UI", 10)); ent_evento.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        zona_eventos = tk.Frame(panel, bg=C_DIR("fondo")); zona_eventos.pack(fill="x", padx=22, pady=(0, 18))
-        def lista_eventos():
-            for w in zona_eventos.winfo_children(): w.destroy()
-            etiqueta(zona_eventos, "Eventos registrados", 11, True).pack(anchor="w", pady=(0, 7))
-            if not eventos:
-                etiqueta(zona_eventos, "Todavía no hay eventos.", 10, color=C_DIR("secundario")).pack(anchor="w")
-            for nombre, fecha in eventos:
-                etiqueta(zona_eventos, f"• {fecha} — {nombre}", 10).pack(anchor="w", pady=2)
-        def agregar_evento():
-            texto_evento = ent_evento.get().strip()
-            if not texto_evento:
-                messagebox.showwarning("Falta el evento", "Escribe el nombre del evento."); return
-            eventos.append((texto_evento, datetime.now().strftime("%d/%m/%Y")))
-            ent_evento.delete(0, tk.END)
-            messagebox.showinfo("Evento agregado", "El evento quedó registrado en la sesión.")
+            limpiar_panel()
+            encabezado("Calendario escolar", "Consulta el mes actual y abre el calendario institucional en PDF.")
+            fila_pdf = tk.Frame(panel, bg=C_DIR("fondo"))
+            fila_pdf.pack(fill="x", padx=22, pady=(0, 12))
+            boton_padre(fila_pdf, "SELECCIONAR CALENDARIO PDF", seleccionar_calendario_pdf).pack(side="left", padx=(0, 8))
+            boton_padre(fila_pdf, "ABRIR CALENDARIO PDF", abrir_calendario_pdf, C_DIR("verde"), "#FFFFFF").pack(side="left")
+            ahora = datetime.now()
+            marco = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
+            marco.pack(fill="x", padx=22, pady=(0, 16))
+            meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+            etiqueta(marco, f"{meses[ahora.month - 1].upper()} {ahora.year}", 17, True, bg=C_DIR("tarjeta")).pack(pady=14)
+            grid = tk.Frame(marco, bg=C_DIR("tarjeta")); grid.pack(fill="x", padx=10, pady=(0, 12))
+            for col, dia in enumerate(["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]):
+                tk.Label(grid, text=dia, bg=C_DIR("tabla_cabecera"), fg=C_DIR("texto"), font=("Segoe UI", 9, "bold"), pady=8).grid(row=0, column=col, sticky="nsew", padx=2, pady=2)
+                grid.columnconfigure(col, weight=1, uniform="dias")
+            for f, semana in enumerate(calendar.monthcalendar(ahora.year, ahora.month), 1):
+                for col, numero in enumerate(semana):
+                    fondo = C_DIR("seleccion") if numero == ahora.day else C_DIR("tarjeta")
+                    tk.Label(grid, text=str(numero) if numero else "", bg=fondo, fg=C_DIR("texto"), font=("Segoe UI", 10), height=2, highlightbackground=C_DIR("borde"), highlightthickness=1).grid(row=f, column=col, sticky="nsew", padx=2, pady=2)
+            form = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
+            form.pack(fill="x", padx=22, pady=(0, 18))
+            etiqueta(form, "Agregar evento", 12, True, bg=C_DIR("tarjeta")).pack(anchor="w", padx=14, pady=(12, 6))
+            fila = tk.Frame(form, bg=C_DIR("tarjeta")); fila.pack(fill="x", padx=14, pady=(0, 12))
+            fila.columnconfigure(0, weight=1)
+            ent_evento = ttk.Entry(fila, font=("Segoe UI", 10)); ent_evento.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            zona_eventos = tk.Frame(panel, bg=C_DIR("fondo")); zona_eventos.pack(fill="x", padx=22, pady=(0, 18))
+            def lista_eventos():
+                for w in zona_eventos.winfo_children(): w.destroy()
+                etiqueta(zona_eventos, "Eventos registrados", 11, True).pack(anchor="w", pady=(0, 7))
+                if not eventos:
+                    etiqueta(zona_eventos, "Todavía no hay eventos.", 10, color=C_DIR("secundario")).pack(anchor="w")
+                for nombre, fecha in eventos:
+                    etiqueta(zona_eventos, f"• {fecha} — {nombre}", 10).pack(anchor="w", pady=2)
+            def agregar_evento():
+                texto_evento = ent_evento.get().strip()
+                if not texto_evento:
+                    messagebox.showwarning("Falta el evento", "Escribe el nombre del evento."); return
+                eventos.append((texto_evento, datetime.now().strftime("%d/%m/%Y")))
+                ent_evento.delete(0, tk.END)
+                messagebox.showinfo("Evento agregado", "El evento quedó registrado en la sesión.")
+                lista_eventos()
+            boton_padre(fila, "Agregar", agregar_evento).pack(side="right")
             lista_eventos()
-        boton_padre(fila, "Agregar", agregar_evento).pack(side="right")
-        lista_eventos()
 
     def mostrar_carta():
-        limpiar_panel()
-        encabezado("Carta compromiso", "Genera y guarda una carta para el alumno y su tutor.")
-        form = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
-        form.pack(fill="x", padx=22, pady=(0, 18))
-        etiqueta(form, "Datos de la carta", 12, True, bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
-        campos = tk.Frame(form, bg=C_DIR("tarjeta")); campos.pack(fill="x", padx=16)
-        campos.columnconfigure((0, 1), weight=1, uniform="carta")
-        etiqueta(campos, "Nombre del alumno", 10, bg=C_DIR("tarjeta")).grid(row=0, column=0, sticky="w", pady=4)
-        ent_alumno = ttk.Entry(campos, font=("Segoe UI", 10)); ent_alumno.grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(0, 10))
-        etiqueta(campos, "Motivo o compromiso", 10, bg=C_DIR("tarjeta")).grid(row=0, column=1, sticky="w", pady=4)
-        ent_motivo = ttk.Entry(campos, font=("Segoe UI", 10)); ent_motivo.grid(row=1, column=1, sticky="ew", pady=(0, 10))
-        etiqueta(form, "Vista previa", 10, True, color=C_DIR("secundario"), bg=C_DIR("tarjeta")).pack(anchor="w", padx=16)
-        vista = tk.Text(form, height=9, font=("Segoe UI", 10), bg=C_DIR("campo"), fg=C_DIR("texto_campo"), insertbackground=C_DIR("texto_campo"), relief="flat", wrap="word", padx=12, pady=10)
-        vista.pack(fill="both", expand=True, padx=16, pady=9)
-        #VALENTINA GUTIÉRREZ ROMERO- AGREGUE EL FORMATO DE LA CARTA COMPROMISO
-        def generar():
-            alumno, motivo = ent_alumno.get().strip(), ent_motivo.get().strip()
-            if not alumno or not motivo:
-                messagebox.showwarning("Datos incompletos", "Completa el nombre y el motivo."); return
-            carta = (
-                "CARTA COMPROMISO DE ACOMPAÑAMIENTO ESCOLAR\n"
-                "Escuela Primaria Nezahualcóyotl\n"
-                "Seguimiento de Asistencia y Bienestar Escolar\n\n"
-                "Lugar y fecha:        \n\n"
-                f"Quien suscribe, C.                         , "
-                f"en mi carácter de madre / padre / tutor/a del alumno/a {alumno}, "
-                "cursante del  grado, grupo , reconozco haber sido informado(a) "
-                f"sobre la situación detectada relacionada con:\n\n{motivo}\n\n"
-                "COMPROMISOS DE LA FAMILIA / TUTOR(A):\n\n"
-                "1. Favorecer la puntualidad y asistencia regular del alumno/a, "
-                "notificando oportunamente a la escuela cuando existan motivos de salud, "
-                "traslado u otra eventualidad.\n\n"
-                "2. Dar seguimiento en casa a las indicaciones, tareas o apoyos acordados "
-                "con el docente para que el alumno/a no pierda continuidad en sus clases.\n\n"
-                "3. Mantener comunicación respetuosa y constante con el docente y, "
-                "en su caso, con la dirección escolar.\n\n"
-                "COMPROMISOS DE LA ESCUELA / SEGUIMIENTO:\n\n"
-                "1. Registrar y dar seguimiento oportuno a la asistencia y evolución "
-                "del alumno/a.\n\n"
-                "2. Orientar a la familia sobre las medidas de apoyo académico o de "
-                "atención escolar que correspondan dentro de las posibilidades institucionales.\n\n"
-                "Leído el presente documento y de común acuerdo, firmamos de conformidad:\n\n\n"
-                "________________________________________\n"
-                "Nombre y firma de madre, padre o tutor/a\n\n\n"
-                "______________________________________________\n"
-                "Nombre y firma del docente / autoridad escolar")
-            vista.delete("1.0", tk.END)
-            vista.insert("1.0", carta)
-        def guardar_pdf():
-            texto_carta = vista.get("1.0", "end-1c").strip()
-            if not texto_carta:
-                messagebox.showwarning("Sin contenido", "Primero genera la carta.")
-                return
-            ruta = filedialog.asksaveasfilename(
-                title="Guardar carta compromiso en PDF",
-                defaultextension=".pdf",
-                filetypes=[("Documento PDF", "*.pdf")]
-            )
-            if not ruta:
-                return
-            try:
-                from reportlab.lib.pagesizes import letter
-                from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-                from reportlab.lib.enums import TA_CENTER
-                from reportlab.lib import colors
-                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
-                from reportlab.lib.units import inch
-                doc = SimpleDocTemplate(ruta, pagesize=letter,
-                    rightMargin=0.8*inch, leftMargin=0.8*inch,
-                    topMargin=0.75*inch, bottomMargin=0.75*inch)
-                estilos = getSampleStyleSheet()
-                titulo_pdf = ParagraphStyle("TituloCarta", parent=estilos["Title"],
-                    textColor=colors.HexColor("#102B50"), alignment=TA_CENTER,
-                    fontName="Helvetica-Bold", fontSize=16, leading=21, spaceAfter=8)
-                normal_pdf = ParagraphStyle("TextoCarta", parent=estilos["BodyText"],
-                    fontName="Helvetica", fontSize=11, leading=18, spaceAfter=10)
-                historia = []
-                for indice, linea in enumerate(texto_carta.splitlines()):
-                    seguro = (linea.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
-                    if indice == 0:
-                        historia.append(Paragraph(seguro, titulo_pdf))
-                    elif not seguro.strip():
-                        historia.append(Spacer(1, 10))
-                    else:
-                        historia.append(Paragraph(seguro, normal_pdf))
-                doc.build(historia)
-                messagebox.showinfo("PDF guardado", "La carta compromiso se guardó correctamente como PDF.")
-            except ImportError:
-                messagebox.showerror("Falta una dependencia",
-                    "Para generar PDF instala ReportLab con: pip install reportlab")
-            except Exception as error:
-                messagebox.showerror("Error al guardar", str(error))
-        acciones = tk.Frame(form, bg=C_DIR("tarjeta")); acciones.pack(fill="x", padx=16, pady=(0, 14))
-        boton_padre(acciones, "Generar carta", generar).pack(side="left", padx=(0, 8))
-        boton_padre(acciones, "Guardar como PDF", guardar_pdf, C_DIR("verde"), "#FFFFFF").pack(side="left")
+            limpiar_panel()
+            encabezado("Carta compromiso", "Genera y guarda una carta para el alumno y su tutor.")
+            form = tk.Frame(panel, bg=C_DIR("tarjeta"), highlightbackground=C_DIR("borde"), highlightthickness=1)
+            form.pack(fill="x", padx=22, pady=(0, 18))
+            etiqueta(form, "Datos de la carta", 12, True, bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
+            campos = tk.Frame(form, bg=C_DIR("tarjeta")); campos.pack(fill="x", padx=16)
+            campos.columnconfigure((0, 1), weight=1, uniform="carta")
+            etiqueta(campos, "Nombre del alumno", 10, bg=C_DIR("tarjeta")).grid(row=0, column=0, sticky="w", pady=4)
+            ent_alumno = ttk.Entry(campos, font=("Segoe UI", 10)); ent_alumno.grid(row=1, column=0, sticky="ew", padx=(0, 8), pady=(0, 10))
+            etiqueta(campos, "Motivo o compromiso", 10, bg=C_DIR("tarjeta")).grid(row=0, column=1, sticky="w", pady=4)
+            ent_motivo = ttk.Entry(campos, font=("Segoe UI", 10)); ent_motivo.grid(row=1, column=1, sticky="ew", pady=(0, 10))
+            etiqueta(form, "Vista previa", 10, True, color=C_DIR("secundario"), bg=C_DIR("tarjeta")).pack(anchor="w", padx=16)
+            vista = tk.Text(form, height=9, font=("Segoe UI", 10), bg=C_DIR("campo"), fg=C_DIR("texto_campo"), insertbackground=C_DIR("texto_campo"), relief="flat", wrap="word", padx=12, pady=10)
+            vista.pack(fill="both", expand=True, padx=16, pady=9)
+            #VALENTINA GUTIÉRREZ ROMERO- AGREGUE EL FORMATO DE LA CARTA COMPROMISO
+            def generar():
+                alumno, motivo = ent_alumno.get().strip(), ent_motivo.get().strip()
+                if not alumno or not motivo:
+                    messagebox.showwarning("Datos incompletos", "Completa el nombre y el motivo."); return
+                carta = (
+                    "CARTA COMPROMISO DE ACOMPAÑAMIENTO ESCOLAR\n"
+                    "Escuela Primaria Nezahualcóyotl\n"
+                    "Seguimiento de Asistencia y Bienestar Escolar\n\n"
+                    "Lugar y fecha:        \n\n"
+                    f"Quien suscribe, C.                         , "
+                    f"en mi carácter de madre / padre / tutor/a del alumno/a {alumno}, "
+                    "cursante del  grado, grupo , reconozco haber sido informado(a) "
+                    f"sobre la situación detectada relacionada con:\n\n{motivo}\n\n"
+                    "COMPROMISOS DE LA FAMILIA / TUTOR(A):\n\n"
+                    "1. Favorecer la puntualidad y asistencia regular del alumno/a, "
+                    "notificando oportunamente a la escuela cuando existan motivos de salud, "
+                    "traslado u otra eventualidad.\n\n"
+                    "2. Dar seguimiento en casa a las indicaciones, tareas o apoyos acordados "
+                    "con el docente para que el alumno/a no pierda continuidad en sus clases.\n\n"
+                    "3. Mantener comunicación respetuosa y constante con el docente y, "
+                    "en su caso, con la dirección escolar.\n\n"
+                    "COMPROMISOS DE LA ESCUELA / SEGUIMIENTO:\n\n"
+                    "1. Registrar y dar seguimiento oportuno a la asistencia y evolución "
+                    "del alumno/a.\n\n"
+                    "2. Orientar a la familia sobre las medidas de apoyo académico o de "
+                    "atención escolar que correspondan dentro de las posibilidades institucionales.\n\n"
+                    "Leído el presente documento y de común acuerdo, firmamos de conformidad:\n\n\n"
+                    "________________________________________\n"
+                    "Nombre y firma de madre, padre o tutor/a\n\n\n"
+                    "______________________________________________\n"
+                    "Nombre y firma del docente / autoridad escolar")
+                vista.delete("1.0", tk.END)
+                vista.insert("1.0", carta)
+            def guardar_pdf():
+                texto_carta = vista.get("1.0", "end-1c").strip()
+                if not texto_carta:
+                    messagebox.showwarning("Sin contenido", "Primero genera la carta.")
+                    return
+                ruta = filedialog.asksaveasfilename(
+                    title="Guardar carta compromiso en PDF",
+                    defaultextension=".pdf",
+                    filetypes=[("Documento PDF", "*.pdf")]
+                )
+                if not ruta:
+                    return
+                try:
+                    from reportlab.lib.pagesizes import letter
+                    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+                    from reportlab.lib.enums import TA_CENTER
+                    from reportlab.lib import colors
+                    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+                    from reportlab.lib.units import inch
+                    doc = SimpleDocTemplate(ruta, pagesize=letter,
+                        rightMargin=0.8*inch, leftMargin=0.8*inch,
+                        topMargin=0.75*inch, bottomMargin=0.75*inch)
+                    estilos = getSampleStyleSheet()
+                    titulo_pdf = ParagraphStyle("TituloCarta", parent=estilos["Title"],
+                        textColor=colors.HexColor("#102B50"), alignment=TA_CENTER,
+                        fontName="Helvetica-Bold", fontSize=16, leading=21, spaceAfter=8)
+                    normal_pdf = ParagraphStyle("TextoCarta", parent=estilos["BodyText"],
+                        fontName="Helvetica", fontSize=11, leading=18, spaceAfter=10)
+                    historia = []
+                    for indice, linea in enumerate(texto_carta.splitlines()):
+                        seguro = (linea.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                        if indice == 0:
+                            historia.append(Paragraph(seguro, titulo_pdf))
+                        elif not seguro.strip():
+                            historia.append(Spacer(1, 10))
+                        else:
+                            historia.append(Paragraph(seguro, normal_pdf))
+                    doc.build(historia)
+                    messagebox.showinfo("PDF guardado", "La carta compromiso se guardó correctamente como PDF.")
+                except ImportError:
+                    messagebox.showerror("Falta una dependencia",
+                        "Para generar PDF instala ReportLab con: pip install reportlab")
+                except Exception as error:
+                    messagebox.showerror("Error al guardar", str(error))
+            acciones = tk.Frame(form, bg=C_DIR("tarjeta")); acciones.pack(fill="x", padx=16, pady=(0, 14))
+            boton_padre(acciones, "Generar carta", generar).pack(side="left", padx=(0, 8))
+            boton_padre(acciones, "Guardar como PDF", guardar_pdf, C_DIR("verde"), "#FFFFFF").pack(side="left")
 
-    configurar_estilos()
     construir_menu()
     mostrar_vista("inicio")
     boton_tema_dir.configure(text="☀  Tema claro", bg=C_DIR("panel"), fg=C_DIR("texto"))
-
+    ventana_dir.after(1000, revisar_campanita)
 fondo_superior = tk.Frame(ventana, bg=AZUL)
 fondo_superior.place(relx=0, rely=0, relwidth=1, relheight=0.48)
 franja_superior = tk.Frame(ventana, bg=CIAN, height=4)
