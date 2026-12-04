@@ -2163,10 +2163,36 @@ def abrir_director():
                 guardar_datos()
                 tabla.item(iid, values=(valores[0], alumno, grupo, nuevo_estado),
                            tags=("ausente",) if nuevo_estado in ("Ausente", "Falta") else ())
+            def eliminar_seleccionado():
+                seleccion = tabla.selection()
+                if not seleccion:
+                    messagebox.showwarning("Selecciona un alumno", "Selecciona un registro de la tabla.")
+                    return
+                valores = tabla.item(seleccion[0], "values")
+                alumno, grupo = valores[1], valores[2]
+                if not messagebox.askyesno("Confirmar eliminación", f"¿Eliminar a {alumno} de {grupo}?"):
+                   return
+                if alumno in grupos[grupo]:
+                   grupos[grupo].remove(alumno)
+                registros.pop((grupo, alumno), None)
+                REGISTROS_ASISTENCIA[:] = [
+                  r for r in REGISTROS_ASISTENCIA
+                  if not (r.get("nombre") == alumno and r.get("grupo") == grupo)
+                ]
+                ALUMNOS_COMPARTIDOS[:] = [
+                    a for a in ALUMNOS_COMPARTIDOS
+                    if not (a.get("nombre") == alumno and a.get("grupo") == grupo)
+                ]
+                guardar_datos()
+                cargar_grupo()
+
             cargar_grupo()
             actualizar_botones_asistencia()
-            boton_padre(panel, "Cambiar estado del seleccionado", cambiar_estado).pack(anchor="e", padx=22, pady=(0, 18))
 
+            barra_acciones = tk.Frame(panel, bg=C_DIR("fondo"))
+            barra_acciones.pack(fill="x", padx=22, pady=(0, 18))
+            boton_padre(barra_acciones, "Editar seleccionado", cambiar_estado).pack(side="left", padx=(0, 10))
+            boton_padre(barra_acciones, "Eliminar seleccionado", eliminar_seleccionado).pack(side="left")
     def mostrar_registro_masivo():
             limpiar_panel()
             encabezado(
