@@ -1785,47 +1785,240 @@ def abrir_director():
         try:
             verde, amarillo, rojo = consultar_notificaciones()
         except Exception as error:
-            messagebox.showerror("Notificaciones", f"No se pudieron consultar las notificaciones:\n{error}")
+            messagebox.showerror("Notificaciones", f"No se pudieron consultar las notificaciones:\\n{error}")
             return
 
+        colores_notificacion = {
+            "seguimiento": {"fondo": "#198754", "texto": "#FFFFFF", "claro": "#E8F5EE"},
+            "incidencias": {"fondo": "#F2C94C", "texto": "#292929", "claro": "#FFF8DF"},
+            "alertas": {"fondo": "#DC3545", "texto": "#FFFFFF", "claro": "#FCEBED"}
+        }
+
         ventana_notificaciones = tk.Toplevel(ventana_dir)
-        ventana_notificaciones.title("Notificaciones")
-        ventana_notificaciones.geometry("390x260")
+        ventana_notificaciones.title("Centro de notificaciones")
+        ventana_notificaciones.geometry("490x390")
+        ventana_notificaciones.minsize(450, 350)
         ventana_notificaciones.configure(bg=C_DIR("fondo"))
         ventana_notificaciones.transient(ventana_dir)
+        ventana_notificaciones.grab_set()
 
         tk.Label(
             ventana_notificaciones,
-            text="RESUMEN DE NOTIFICACIONES",
-            font=("Segoe UI", 12, "bold"),
+            text="CENTRO DE NOTIFICACIONES",
+            font=("Segoe UI", 14, "bold"),
             bg=C_DIR("fondo"), fg=C_DIR("texto")
-        ).pack(pady=(18, 14))
+        ).pack(anchor="w", padx=22, pady=(20, 3))
+
+        tk.Label(
+            ventana_notificaciones,
+            text="Seleccione una categoría para consultar sus registros.",
+            font=("Segoe UI", 9),
+            bg=C_DIR("fondo"), fg=C_DIR("texto")
+        ).pack(anchor="w", padx=22, pady=(0, 16))
+
+        def mostrar_detalle_categoria(categoria):
+            consultas = {
+                "seguimiento": """
+                    SELECT a.nombre_completo AS alumno, g.grado, g.grupo,
+                           s.fecha_registro, s.responsable,
+                           s.acciones_realizadas, s.acuerdos_proximos
+                    FROM seguimiento s
+                    JOIN alumnos a ON a.id_alumno = s.id_alumno
+                    LEFT JOIN grupos g ON g.id_grupo = a.id_grupo
+                    WHERE s.estatus_caso = 'En proceso'
+                    ORDER BY s.fecha_registro DESC
+                """,
+                "incidencias": """
+                    SELECT a.nombre_completo AS alumno, g.grado, g.grupo,
+                           r.fecha_hora, r.docente_reporta,
+                           r.tipo_incidencia, r.descripcion
+                    FROM reportes_conducta r
+                    JOIN alumnos a ON a.id_alumno = r.id_alumno
+                    LEFT JOIN grupos g ON g.id_grupo = a.id_grupo
+                    WHERE r.estado_alerta = 'pendiente'
+                      AND r.descripcion NOT LIKE 'Alerta automática:%'
+                    ORDER BY r.fecha_hora DESC
+                """,
+                "alertas": """
+                    SELECT datos.alumno, datos.grado, datos.grupo,
+                           datos.motivo, datos.fecha
+                    FROM (
+                        SELECT a.id_alumno, a.nombre_completo AS alumno,
+                               g.grado, g.grupo,
+                               CONCAT('Acumuló ', COUNT(asist.id_asistencia),
+                                      ' faltas de asistencia.') AS motivo,
+                               MAX(asist.fecha) AS fecha
+                        FROM asistencia asist
+                        JOIN alumnos a ON a.id_alumno = asist.id_alumno
+                        LEFT JOIN grupos g ON g.id_grupo = a.id_grupo
+                        WHERE asist.estado = 'Falta'
+                        GROUP BY a.id_alumno, a.nombre_completo, g.grado, g.grupo
+                        HAVING COUNT(asist.id_asistencia) >= 3
+
+                        UNION ALL
+
+                        SELECT a.id_alumno, a.nombre_completo AS alumno,
+                               g.grado, g.grupo,
+                               CONCAT('Incidencia muy grave: ', r.descripcion) AS motivo,
+                               DATE(r.fecha_hora) AS fecha
+                        FROM reportes_conducta r
+                        JOIN alumnos a ON a.id_alumno = r.id_alumno
+                        LEFT JOIN grupos g ON g.id_grupo = a.id_grupo
+                        WHERE r.tipo_incidencia = 'Muy Grave'
+                          AND r.estado_alerta = 'pendiente'
+                    ) AS datos
+                    ORDER BY datos.fecha DESC
+                """
+            }
+
+            titulos = {
+                "seguimiento": "REGISTROS DE SEGUIMIENTO",
+                "incidencias": "INCIDENCIAS PENDIENTES",
+                "alertas": "ALERTAS ACTIVAS"
+            }
+            color = colores_notificacion[categoria]
+
+            try:
+                filas = ejecutar_consulta(consultas[categoria], obtener=True) or []
+            except Exception as error:
+                messagebox.showerror("Notificaciones", f"No se pudieron cargar los detalles:\\n{error}")
+                return
+
+            detalle = tk.Toplevel(ventana_notificaciones)
+            detalle.title(titulos[categoria].title())
+            detalle.geometry("700x520")
+            detalle.minsize(560, 420)
+            detalle.configure(bg=C_DIR("fondo"))
+            detalle.transient(ventana_notificaciones)
+            detalle.grab_set()
+
+            encabezado = tk.Frame(detalle, bg=color["fondo"], padx=20, pady=15)
+            encabezado.pack(fill="x")
+            tk.Label(
+                encabezado, text=titulos[categoria],
+                font=("Segoe UI", 13, "bold"),
+                bg=color["fondo"], fg=color["texto"]
+            ).pack(anchor="w")
+            tk.Label(
+                encabezado, text=f"Total de registros: {len(filas)}",
+                font=("Segoe UI", 9),
+                bg=color["fondo"], fg=color["texto"]
+            ).pack(anchor="w", pady=(3, 0))
+
+            contenedor = tk.Frame(detalle, bg=C_DIR("fondo"))
+            contenedor.pack(fill="both", expand=True, padx=20, pady=16)
+            texto_detalle = tk.Text(
+                contenedor, wrap="word", font=("Segoe UI", 10),
+                bg=C_DIR("tarjeta"), fg=C_DIR("texto"),
+                insertbackground=C_DIR("texto"), relief="flat",
+                padx=18, pady=14, spacing1=3, spacing3=7,
+                borderwidth=0
+            )
+            barra_detalle = ttk.Scrollbar(
+                contenedor, orient="vertical", command=texto_detalle.yview
+            )
+            texto_detalle.configure(yscrollcommand=barra_detalle.set)
+            barra_detalle.pack(side="right", fill="y")
+            texto_detalle.pack(side="left", fill="both", expand=True)
+
+            texto_detalle.tag_configure("alumno", font=("Segoe UI", 11, "bold"))
+            texto_detalle.tag_configure("campo", font=("Segoe UI", 9, "bold"))
+            texto_detalle.tag_configure("separador", foreground=color["fondo"])
+
+            if not filas:
+                texto_detalle.insert("end", "No hay registros pendientes en esta categoría.")
+            else:
+                for numero, fila in enumerate(filas, 1):
+                    grado = fila.get("grado") or ""
+                    grupo = fila.get("grupo") or ""
+                    grupo_txt = f"{grado} {grupo}".strip()
+
+                    texto_detalle.insert(
+                        "end", f"{numero:02d}.  {fila.get('alumno', 'Nombre no disponible')}\\n",
+                        "alumno"
+                    )
+                    texto_detalle.insert("end", "Grupo: ", "campo")
+                    texto_detalle.insert("end", f"{grupo_txt or 'No asignado'}\\n")
+
+                    if categoria == "seguimiento":
+                        texto_detalle.insert("end", "Acciones realizadas: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('acciones_realizadas') or 'Sin acciones registradas.'}\\n")
+                        texto_detalle.insert("end", "Acuerdos próximos: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('acuerdos_proximos') or 'Sin acuerdos registrados.'}\\n")
+                        texto_detalle.insert("end", "Responsable: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('responsable') or 'No especificado'}\\n")
+                        texto_detalle.insert("end", "Fecha de registro: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('fecha_registro') or 'No especificada'}\\n")
+                    elif categoria == "incidencias":
+                        texto_detalle.insert("end", "Motivo: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('descripcion') or 'Sin descripción.'}\\n")
+                        texto_detalle.insert("end", "Tipo: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('tipo_incidencia') or 'No especificado'}\\n")
+                        texto_detalle.insert("end", "Docente que reporta: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('docente_reporta') or 'No especificado'}\\n")
+                        texto_detalle.insert("end", "Fecha: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('fecha_hora') or 'No especificada'}\\n")
+                    else:
+                        texto_detalle.insert("end", "Motivo de la alerta: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('motivo') or 'Sin motivo registrado.'}\\n")
+                        texto_detalle.insert("end", "Fecha: ", "campo")
+                        texto_detalle.insert("end", f"{fila.get('fecha') or 'No especificada'}\\n")
+
+                    texto_detalle.insert("end", "\\n" + "─" * 62 + "\\n\\n", "separador")
+
+            texto_detalle.configure(state="disabled")
+            tk.Button(
+                detalle, text="Cerrar ventana", command=detalle.destroy,
+                font=("Segoe UI", 9, "bold"),
+                bg=C_DIR("acento"), fg="#FFFFFF",
+                activebackground=C_DIR("seleccion"),
+                activeforeground=C_DIR("texto"),
+                relief="flat", bd=0, cursor="hand2",
+                padx=20, pady=9
+            ).pack(pady=(0, 16))
 
         categorias = [
-            ("🟢  SEGUIMIENTO", verde, "#19B887"),
-            ("🟡  INCIDENCIAS", amarillo, "#F6C76B"),
-            ("🔴  ALERTAS", rojo, "#FF7185"),
+            ("SEGUIMIENTO", "Casos que requieren acompañamiento", verde, "#198754", "#FFFFFF", "seguimiento"),
+            ("INCIDENCIAS", "Reportes registrados por el personal docente", amarillo, "#F2C94C", "#292929", "incidencias"),
+            ("ALERTAS", "Situaciones que requieren atención prioritaria", rojo, "#DC3545", "#FFFFFF", "alertas"),
         ]
-        for nombre, cantidad, color in categorias:
-            fila = tk.Frame(
-                ventana_notificaciones, bg=C_DIR("tarjeta"), padx=14, pady=12
+
+        for nombre, descripcion, cantidad, fondo, texto, categoria in categorias:
+            fila_categoria = tk.Frame(
+                ventana_notificaciones, bg=fondo,
+                highlightthickness=1, highlightbackground=fondo
             )
-            fila.pack(fill="x", padx=18, pady=5)
+            fila_categoria.pack(fill="x", padx=22, pady=6)
+
+            boton_categoria = tk.Button(
+                fila_categoria,
+                text=f"{nombre}     |     {cantidad} registro(s)     ›",
+                command=lambda c=categoria: mostrar_detalle_categoria(c),
+                font=("Segoe UI", 10, "bold"),
+                bg=fondo, fg=texto,
+                activebackground=fondo, activeforeground=texto,
+                relief="flat", bd=0, cursor="hand2",
+                padx=15, pady=10, anchor="w"
+            )
+            boton_categoria.pack(fill="x")
+
             tk.Label(
-                fila, text=nombre, font=("Segoe UI", 10, "bold"),
-                bg=C_DIR("tarjeta"), fg=C_DIR("texto")
-            ).pack(side="left")
-            tk.Label(
-                fila, text=str(cantidad), font=("Segoe UI", 12, "bold"),
-                bg=C_DIR("tarjeta"), fg=color
-            ).pack(side="right")
+                fila_categoria, text=descripcion,
+                font=("Segoe UI", 8),
+                bg=fondo, fg=texto,
+                anchor="w"
+            ).pack(fill="x", padx=15, pady=(0, 9))
 
         tk.Button(
             ventana_notificaciones, text="Cerrar",
             command=ventana_notificaciones.destroy,
-            bg=C_DIR("acento"), fg="#FFFFFF", relief="flat",
-            padx=18, pady=7
-        ).pack(pady=12)
+            font=("Segoe UI", 9, "bold"),
+            bg=C_DIR("acento"), fg="#FFFFFF",
+            activebackground=C_DIR("seleccion"),
+            activeforeground=C_DIR("texto"),
+            relief="flat", bd=0, cursor="hand2",
+            padx=22, pady=9
+        ).pack(pady=15)
 
     boton_campanita = tk.Button(
         header, text="🔔  Notificaciones", command=mostrar_notificaciones,
