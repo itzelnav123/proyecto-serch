@@ -500,9 +500,9 @@ def dibujar_grafica_asistencia(parent, grupo, registros, colores, alumnos=None):
     texto = colores["texto"]
     area_grafica = tk.Frame(parent, bg=fondo)
     area_grafica.pack(fill="x", padx=14, pady=(4, 12))
-    canvas = tk.Canvas(area_grafica, height=245, bg=fondo, highlightthickness=0)
+    canvas = tk.Canvas(area_grafica, height=503, bg=fondo, highlightthickness=0)
     canvas.pack(side="left", fill="both", expand=True)
-    panel_detalle = tk.Frame(area_grafica, bg=fondo, width=235,
+    panel_detalle = tk.Frame(area_grafica, bg=fondo, width=505,
                              highlightbackground=colores["borde"], highlightthickness=1)
     panel_detalle.pack(side="right", fill="y", padx=(10, 0))
     panel_detalle.pack_propagate(False)
