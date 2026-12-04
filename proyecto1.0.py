@@ -2195,15 +2195,12 @@ def abrir_director():
             boton_padre(barra_acciones, "Eliminar seleccionado", eliminar_seleccionado).pack(side="left")
     def mostrar_registro_masivo():
             limpiar_panel()
-            encabezado(
-                "Registro de alumnos",
-                "Registra alumnos por grado. Escribe un nombre por renglón y selecciona el grupo correspondiente."
-            )
+            encabezado("Registro de alumnos",
+                       "Registra alumnos y datos de su padre o tutor. También puedes importar una tabla de Excel.")
 
             tarjeta = tk.Frame(panel, bg=C_DIR("tarjeta"),
                                highlightbackground=C_DIR("borde"), highlightthickness=1)
             tarjeta.pack(fill="x", padx=22, pady=(0, 16))
-
             etiqueta(tarjeta, "DATOS DEL REGISTRO", 11, True,
                      bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(14, 8))
 
@@ -2211,54 +2208,126 @@ def abrir_director():
             fila_grupo.pack(fill="x", padx=16, pady=(0, 10))
             etiqueta(fila_grupo, "Grado y grupo:", 10, True,
                      bg=C_DIR("tarjeta")).pack(side="left", padx=(0, 10))
-
             grupo_var = tk.StringVar(value="1° A")
-            selector = ttk.Combobox(
-                fila_grupo, textvariable=grupo_var,
-                values=[f"{n}° A" for n in range(1, 7)],
-                state="readonly", width=14, font=("Segoe UI", 10)
-            )
+            selector = ttk.Combobox(fila_grupo, textvariable=grupo_var,
+                values=[f"{n}° A" for n in range(1, 7)], state="readonly",
+                width=14, font=("Segoe UI", 10))
             selector.pack(side="left")
 
             etiqueta(tarjeta, "Nombres de los alumnos (uno por línea):", 10, True,
                      bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(2, 6))
-
-            entrada_nombres = tk.Text(
-                tarjeta, height=8, font=("Segoe UI", 10),
+            entrada_nombres = tk.Text(tarjeta, height=5, font=("Segoe UI", 10),
                 bg=C_DIR("campo"), fg=C_DIR("texto_campo"),
                 insertbackground=C_DIR("texto_campo"), relief="flat",
-                wrap="word", padx=10, pady=9
-            )
+                wrap="word", padx=10, pady=9)
             entrada_nombres.pack(fill="x", padx=16, pady=(0, 10))
 
-            etiqueta(tarjeta,
-                     "Puedes pegar una lista completa. Los nombres repetidos dentro del mismo grupo no se duplicarán.",
-                     9, color=C_DIR("secundario"), bg=C_DIR("tarjeta"),
-                     wraplength=850, justify="left").pack(anchor="w", padx=16, pady=(0, 12))
+            def importar_excel():
+                ruta = filedialog.askopenfilename(title="Importar alumnos desde Excel",
+                    filetypes=[("Archivos Excel", "*.xlsx *.xlsm"), ("Todos los archivos", "*.*")])
+                if not ruta:
+                    return
+                try:
+                    from openpyxl import load_workbook
+                    libro = load_workbook(ruta, read_only=True, data_only=True)
+                    hoja = libro.active
+                    filas = list(hoja.iter_rows(values_only=True))
+                    libro.close()
+                    if not filas:
+                        messagebox.showwarning("Excel vacío", "La tabla no contiene registros.")
+                        return
+                    encabezados_excel = [str(x or "").strip().casefold() for x in filas[0]]
+                    requeridos = ["nombre del alumno", "grupo", "nombre del padre o tutor", "numero telefonico del tutor"]
+                    if all(x in encabezados_excel for x in requeridos):
+                        indices = [encabezados_excel.index(x) for x in requeridos]
+                        datos = filas[1:]
+                    else:
+                        messagebox.showinfo("Formato Excel",
+                            "Se leerán las columnas en este orden: Nombre del alumno, Grupo, Nombre del padre o tutor, Número telefónico del tutor. La primera fila se toma como encabezado.")
+                        indices = [0, 1, 2, 3]
+                        datos = filas[1:]
+                    conexion = conectar()
+                    if conexion is None:
+                        return
+                    cursor = conexion.cursor()
+                    grupos_db = ejecutar_consulta("SELECT id_grupo,grado,grupo FROM grupos", obtener=True) or []
+                    mapa_grupos = {}
+                    for g in grupos_db:
+                        n = next((n for n, nombre in GRADOS_DB.items() if nombre.lower()==str(g["grado"]).lower()), None)
+                        mapa_grupos[f"{n}° {g['grupo']}" if n else f"{g['grado']} {g['grupo']}"] = g["id_grupo"]
+                    import hashlib, re
+                    registrados = 0
+                    try:
+                        for fila in datos:
+                            if not fila or len(fila) <= max(indices): 
+                                continue
+                            nombre = " ".join(str(fila[indices[0]] or "").strip().split())
+                            grupo = str(fila[indices[1]] or "").strip()
+                            tutor = " ".join(str(fila[indices[2]] or "").strip().split())
+                            telefono = str(fila[indices[3]] or "").strip()
+                            if not nombre or grupo not in mapa_grupos:
+                                continue
+                            id_grupo = mapa_grupos[grupo]
+                            existente = ejecutar_consulta("SELECT id_alumno FROM alumnos WHERE nombre_completo=%s AND id_grupo=%s", (nombre,id_grupo), obtener=True) or []
+                            if existente:
+                                cursor.execute("UPDATE alumnos SET tutor_nombre=%s,tutor_telefono=%s WHERE id_alumno=%s",
+                                               (tutor, telefono, existente[0]["id_alumno"]))
+                            else:
+                                clave = re.sub(r"[^A-Za-z0-9]", "", nombre.upper())[:12] or "ALUMNO"
+                                matricula = f"{id_grupo:02d}-{clave}-{hashlib.sha1(nombre.encode('utf-8')).hexdigest()[:6].upper()}"
+                                cursor.execute("INSERT INTO alumnos (matricula,nombre_completo,id_grupo,tutor_nombre,tutor_telefono) VALUES (%s,%s,%s,%s,%s)",
+                                               (matricula,nombre,id_grupo,tutor,telefono))
+                                registrados += 1
+                            grupos.setdefault(grupo, [])
+                            if nombre not in grupos[grupo]:
+                                grupos[grupo].append(nombre)
+                            GRUPOS_ESCOLARES[grupo] = list(grupos[grupo])
+                        conexion.commit()
+                    except Exception:
+                        conexion.rollback()
+                        raise
+                    finally:
+                        cursor.close()
+                        conexion.close()
+                    alumnos[:] = [nombre for lista in grupos.values() for nombre in lista]
+                    actualizar_tabla()
+                    messagebox.showinfo("Importación completada", f"Alumnos nuevos registrados: {registrados}.")
+                except Exception as error:
+                    messagebox.showerror("Error al importar Excel", f"No se pudo leer o importar el archivo.\n{error}")
 
+            boton_padre(fila_grupo, "📊 Importar tabla de Excel", importar_excel).pack(side="left", padx=12)
+
+            etiqueta(tarjeta, "ALUMNOS REGISTRADOS EN EL GRUPO", 11, True).pack(
+                anchor="w", padx=22, pady=(2, 8))
             resumen = tk.Frame(panel, bg=C_DIR("fondo"))
             resumen.pack(fill="x", padx=22, pady=(0, 10))
-
-            etiqueta(panel, "ALUMNOS REGISTRADOS EN EL GRUPO", 11, True).pack(
-                anchor="w", padx=22, pady=(2, 8)
-            )
-
-            tabla = crear_tabla(panel, ("No.", "Nombre del alumno", "Grado y grupo"),
-                                (65, 360, 150))
+            tabla = crear_tabla(panel,
+                ("No.", "Nombre del alumno", "Grado y grupo", "Nombre del padre o tutor", "Número telefónico del tutor"),
+                (50, 230, 100, 230, 180))
 
             def actualizar_tabla(_event=None):
                 grupo = grupo_var.get()
                 for item in tabla.get_children():
                     tabla.delete(item)
-                nombres = grupos.get(grupo, [])
-                for numero, nombre in enumerate(nombres, 1):
-                    tabla.insert("", "end", values=(numero, nombre, grupo))
+                grupos_db_actual = ejecutar_consulta("SELECT id_grupo,grado,grupo FROM grupos", obtener=True) or []
+                id_grupo_actual = None
+                for g in grupos_db_actual:
+                    numero_grado = next((n for n, nombre_grado in GRADOS_DB.items()
+                                         if nombre_grado.lower() == str(g["grado"]).lower()), None)
+                    etiqueta_grupo = f"{numero_grado}° {g['grupo']}" if numero_grado else f"{g['grado']} {g['grupo']}"
+                    if etiqueta_grupo == grupo:
+                        id_grupo_actual = g["id_grupo"]
+                        break
+                datos_alumnos = ejecutar_consulta(
+                    "SELECT nombre_completo,tutor_nombre,tutor_telefono FROM alumnos WHERE id_grupo=%s ORDER BY nombre_completo",
+                    (id_grupo_actual,), obtener=True) or []
+                for numero, fila in enumerate(datos_alumnos, 1):
+                    tabla.insert("", "end", values=(numero, fila["nombre_completo"], grupo,
+                        fila.get("tutor_nombre") or "", fila.get("tutor_telefono") or ""))
                 for widget in resumen.winfo_children():
                     widget.destroy()
-                caja_tarjeta(
-                    resumen, "TOTAL DE ALUMNOS", str(len(nombres)),
-                    f"Registrados en {grupo}", C_DIR("acento")
-                ).pack(fill="x")
+                caja_tarjeta(resumen, "TOTAL DE ALUMNOS", str(len(datos_alumnos)),
+                    f"Registrados en {grupo}", C_DIR("acento")).pack(fill="x")
 
             def guardar_registro_masivo():
                 grupo = grupo_var.get()
@@ -2266,37 +2335,23 @@ def abrir_director():
                 nuevos = []
                 for linea in texto.splitlines():
                     nombre = " ".join(linea.strip().split())
-                    if nombre and nombre.casefold() not in {
-                        existente.casefold() for existente in grupos.get(grupo, [])
-                    } and nombre.casefold() not in {x.casefold() for x in nuevos}:
+                    if nombre and nombre.casefold() not in {x.casefold() for x in grupos.get(grupo, [])} and nombre.casefold() not in {x.casefold() for x in nuevos}:
                         nuevos.append(nombre)
-
                 if not nuevos:
-                    messagebox.showwarning(
-                        "Sin nombres nuevos",
-                        "Escribe al menos un nombre que todavía no esté registrado en este grupo."
-                    )
+                    messagebox.showwarning("Sin nombres nuevos", "Escribe al menos un nombre que todavía no esté registrado en este grupo.")
                     return
-
-                grupos.setdefault(grupo, [])
-                grupos[grupo].extend(nuevos)
+                grupos.setdefault(grupo, []).extend(nuevos)
                 GRUPOS_ESCOLARES[grupo] = list(grupos[grupo])
                 for nombre in nuevos:
                     registros[(grupo, nombre)] = "Sin registro"
-
                 alumnos[:] = [nombre for lista in grupos.values() for nombre in lista]
                 guardar_datos()
                 entrada_nombres.delete("1.0", tk.END)
                 actualizar_tabla()
-                messagebox.showinfo(
-                    "Registro completado",
-                    f"Se registraron {len(nuevos)} alumnos en {grupo}."
-                )
+                messagebox.showinfo("Registro completado", f"Se registraron {len(nuevos)} alumnos en {grupo}.")
 
             selector.bind("<<ComboboxSelected>>", actualizar_tabla)
-            boton_padre(tarjeta, "Guardar alumnos", guardar_registro_masivo).pack(
-                anchor="e", padx=16, pady=(0, 15)
-            )
+            boton_padre(tarjeta, "Guardar alumnos", guardar_registro_masivo).pack(anchor="e", padx=16, pady=(0, 15))
             actualizar_tabla()
 
     def mostrar_alertas():
@@ -2448,6 +2503,60 @@ def abrir_director():
                                           values=(fila["usuario"], grupo_txt,
                                                   fila.get("clave_visible") or "••••••••"))
 
+            def editar_usuario_admin():
+                seleccion = tabla_usuarios.selection()
+                if not seleccion:
+                    messagebox.showwarning("Sin selección", "Selecciona un usuario de la lista.")
+                    return
+                id_acceso = int(seleccion[0])
+                fila_actual = tabla_usuarios.item(seleccion[0], "values")
+                ventana_edicion = tk.Toplevel(ventana_dir)
+                ventana_edicion.title("Editar usuario")
+                ventana_edicion.configure(bg=C_DIR("tarjeta"))
+                ventana_edicion.transient(ventana_dir)
+                ventana_edicion.grab_set()
+                formulario_edicion = tk.Frame(ventana_edicion, bg=C_DIR("tarjeta"), padx=18, pady=16)
+                formulario_edicion.pack(fill="both", expand=True)
+                etiqueta(formulario_edicion, "Usuario:", 10, True, bg=C_DIR("tarjeta")).grid(row=0,column=0,sticky="w",pady=6)
+                ent_usuario = ttk.Entry(formulario_edicion, width=28)
+                ent_usuario.grid(row=0,column=1,pady=6)
+                ent_usuario.insert(0, fila_actual[0])
+                etiqueta(formulario_edicion, "Nueva contraseña:", 10, True, bg=C_DIR("tarjeta")).grid(row=1,column=0,sticky="w",pady=6)
+                ent_clave = ttk.Entry(formulario_edicion, width=28, show="•")
+                ent_clave.grid(row=1,column=1,pady=6)
+                etiqueta(formulario_edicion, "Grupo:", 10, True, bg=C_DIR("tarjeta")).grid(row=2,column=0,sticky="w",pady=6)
+                combo_grupo = ttk.Combobox(formulario_edicion, state="readonly", values=list(opciones_grupo), width=25)
+                combo_grupo.grid(row=2,column=1,pady=6)
+                combo_grupo.set(fila_actual[1])
+
+                def guardar_edicion():
+                    nombre_nuevo = ent_usuario.get().strip()
+                    clave_nueva = ent_clave.get()
+                    grupo_nuevo = combo_grupo.get()
+                    if not nombre_nuevo or not grupo_nuevo:
+                        messagebox.showwarning("Datos incompletos", "Completa usuario y grupo.")
+                        return
+                    if clave_nueva and len(clave_nueva) < 4:
+                        messagebox.showwarning("Contraseña no válida", "Debe tener al menos cuatro caracteres.")
+                        return
+                    duplicado = ejecutar_consulta("SELECT id_acceso FROM accesos_sistema WHERE usuario=%s AND id_acceso<>%s",
+                                                  (nombre_nuevo,id_acceso), obtener=True) or []
+                    if duplicado:
+                        messagebox.showwarning("Usuario existente", "Ese usuario ya está registrado.")
+                        return
+                    if clave_nueva:
+                        ok = ejecutar_consulta("""UPDATE accesos_sistema SET usuario=%s,id_grupo=%s,clave_hash=%s,clave_visible=%s
+                            WHERE id_acceso=%s AND tipo='docente'""",
+                            (nombre_nuevo,opciones_grupo[grupo_nuevo],hash_clave(clave_nueva),clave_nueva,id_acceso))
+                    else:
+                        ok = ejecutar_consulta("UPDATE accesos_sistema SET usuario=%s,id_grupo=%s WHERE id_acceso=%s AND tipo='docente'",
+                            (nombre_nuevo,opciones_grupo[grupo_nuevo],id_acceso))
+                    if ok:
+                        actualizar_lista_usuarios()
+                        ventana_edicion.destroy()
+                        messagebox.showinfo("Usuario actualizado", "Los datos del usuario se actualizaron.")
+                boton_padre(formulario_edicion, "Guardar cambios", guardar_edicion).grid(row=3,column=0,columnspan=2,pady=(12,0))
+
             def eliminar_usuario_admin():
                 seleccion = tabla_usuarios.selection()
                 if not seleccion:
@@ -2467,6 +2576,11 @@ def abrir_director():
 
             fila_acciones = tk.Frame(tarjeta_claves, bg=C_DIR("tarjeta"))
             fila_acciones.pack(fill="x", padx=16, pady=(0, 14))
+            tk.Button(fila_acciones, text="Editar usuario seleccionado",
+                      command=editar_usuario_admin, font=("Segoe UI", 9, "bold"),
+                      relief="flat", bd=0, cursor="hand2", bg=C_DIR("acento"),
+                      fg=C_DIR("boton_texto"), padx=12, pady=8).pack(side="left", padx=(0, 10))
+
             tk.Button(fila_acciones, text="Eliminar usuario seleccionado",
                       command=eliminar_usuario_admin, font=("Segoe UI", 9, "bold"),
                       relief="flat", bd=0, cursor="hand2", bg=C_DIR("rojo"),
