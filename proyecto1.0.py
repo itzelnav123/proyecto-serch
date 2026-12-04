@@ -2214,14 +2214,59 @@ def abrir_director():
                 width=14, font=("Segoe UI", 10))
             selector.pack(side="left")
 
-            etiqueta(tarjeta, "Nombres de los alumnos (uno por línea):", 10, True,
+            etiqueta(tarjeta, "Alumnos, Tutores y Telefonos:", 10, True,
                      bg=C_DIR("tarjeta")).pack(anchor="w", padx=16, pady=(2, 6))
-            entrada_nombres = tk.Text(tarjeta, height=5, font=("Segoe UI", 10),
-                bg=C_DIR("campo"), fg=C_DIR("texto_campo"),
-                insertbackground=C_DIR("texto_campo"), relief="flat",
-                wrap="word", padx=10, pady=9)
-            entrada_nombres.pack(fill="x", padx=16, pady=(0, 10))
+            frame_nuevo = tk.Frame(tarjeta, bg=C_DIR("tarjeta"))
+            frame_nuevo.pack(fill="x", padx=16, pady=(0, 6))
 
+            entrada_alumno = tk.Entry(frame_nuevo, font=("Segoe UI", 10), width=22)
+            entrada_alumno.insert(0, "Nombre del alumno")
+            entrada_alumno.pack(side="left", padx=(0, 6))
+
+            entrada_tutor = tk.Entry(frame_nuevo, font=("Segoe UI", 10), width=22)
+            entrada_tutor.insert(0, "Nombre del tutor")
+            entrada_tutor.pack(side="left", padx=(0, 6))
+
+            entrada_tel = tk.Entry(frame_nuevo, font=("Segoe UI", 10), width=16)
+            entrada_tel.insert(0, "Teléfono del tutor")
+            entrada_tel.pack(side="left", padx=(0, 6))
+            
+
+            def agregar_fila_tabla():
+                grupo = grupo_var.get()
+                nombre = " ".join(entrada_alumno.get().strip().split())
+                tutor = entrada_tutor.get().strip()
+                telefono = entrada_tel.get().strip()
+
+                if not grupo:
+                    messagebox.showwarning("Sin grupo", "Selecciona un grupo primero.")
+                    return
+                if not nombre or nombre == "Nombre del alumno":
+                    messagebox.showwarning("Sin nombre", "Escribe el nombre del alumno.")
+                    return
+                if nombre.casefold() in {x.casefold() for x in grupos.get(grupo, [])}:
+                    messagebox.showinfo("Repetido", "Ese alumno ya está en este grupo.")
+                    return
+
+                grupos.setdefault(grupo, []).append(nombre)
+                GRUPOS_ESCOLARES[grupo] = list(grupos[grupo])
+                registros[(grupo, nombre)] = "Sin registro"
+
+                if "TUTORES" not in globals():
+                    globals()["TUTORES"] = {}
+                if "TELEFONOS" not in globals():
+                    globals()["TELEFONOS"] = {}
+                TUTORES[nombre] = tutor
+                TELEFONOS[nombre] = telefono
+
+                alumnos = {n for lista in grupos.values() for n in lista}
+                guardar_datos()
+                actualizar_tabla()
+
+                entrada_alumno.delete(0, tk.END)
+                entrada_tutor.delete(0, tk.END)
+                entrada_tel.delete(0, tk.END)
+                
             def importar_excel():
                 ruta = filedialog.askopenfilename(title="Importar alumnos desde Excel",
                     filetypes=[("Archivos Excel", "*.xlsx *.xlsm"), ("Todos los archivos", "*.*")])
@@ -2319,40 +2364,101 @@ def abrir_director():
                         id_grupo_actual = g["id_grupo"]
                         break
                 datos_alumnos = ejecutar_consulta(
-                    "SELECT nombre_completo,tutor_nombre,tutor_telefono FROM alumnos WHERE id_grupo=%s ORDER BY nombre_completo",
+                    "SELECT id_alumno,nombre_completo,tutor_nombre,tutor_telefono FROM alumnos WHERE id_grupo=%s ORDER BY nombre_completo",
                     (id_grupo_actual,), obtener=True) or []
                 for numero, fila in enumerate(datos_alumnos, 1):
-                    tabla.insert("", "end", values=(numero, fila["nombre_completo"], grupo,
-                        fila.get("tutor_nombre") or "", fila.get("tutor_telefono") or ""))
+                    tabla.insert("", "end", iid=fila["id_alumno"], values=(numero, fila["nombre_completo"], grupo,
+                    fila.get("tutor_nombre") or "", fila.get("tutor_telefono") or "", "Activo", ""))
                 for widget in resumen.winfo_children():
                     widget.destroy()
                 caja_tarjeta(resumen, "TOTAL DE ALUMNOS", str(len(datos_alumnos)),
                     f"Registrados en {grupo}", C_DIR("acento")).pack(fill="x")
 
+            def editar_alumno():
+                sel = tabla.selection()
+                if not sel:
+                    messagebox.showwarning("Sin selección", "Primero hazle 1 clic al alumno que quieres editar.")
+                    return
+                id_alumno = int(sel[0])
+                datos = ejecutar_consulta("SELECT nombre_completo,tutor_nombre,tutor_telefono FROM alumnos WHERE id_alumno=%s", (id_alumno,), obtener=True)
+                if not datos:
+                        return
+                fila = datos[0]
+
+                ventana = tk.Toplevel()
+                ventana.title("Editar alumno")
+                ventana.geometry("420x280")
+                ventana.configure(bg=C_DIR("acento"))
+
+                tk.Label(ventana, text="Nombre del alumno", bg=C_DIR("acento")).pack(anchor="w", padx=16, pady=(16, 2))
+                e_nombre = tk.Entry(ventana)
+                e_nombre.pack(fill="x", padx=16)
+                e_nombre.insert(0, fila["nombre_completo"] or "")
+
+                tk.Label(ventana, text="Nombre del tutor", bg=C_DIR("acento")).pack(anchor="w", padx=16, pady=(12, 2))
+                e_tutor = tk.Entry(ventana)
+                e_tutor.pack(fill="x", padx=16)
+                e_tutor.insert(0, fila.get("tutor_nombre") or "")
+
+                tk.Label(ventana, text="Teléfono del tutor", bg=C_DIR("acento")).pack(anchor="w", padx=16, pady=(12, 2))
+                e_tel = tk.Entry(ventana)
+                e_tel.pack(fill="x", padx=16)
+                e_tel.insert(0, fila.get("tutor_telefono") or "")
+
+                def guardar_edicion():
+                    nombre_n = " ".join(e_nombre.get().strip().split())
+                    if not nombre_n:
+                        messagebox.showwarning("Sin nombre", "Escribe el nombre del alumno.")
+                        return
+                    ejecutar_consulta("UPDATE alumnos SET nombre_completo=%s, tutor_nombre=%s, tutor_telefono=%s WHERE id_alumno=%s", (nombre_n, e_tutor.get().strip(), e_tel.get().strip(), id_alumno))
+                    ventana.destroy()
+                    actualizar_tabla()
+
+                boton_padre(ventana, "Guardar cambios", guardar_edicion).pack(anchor="e", padx=16, pady=16)
+                
+            boton_padre(panel, "Editar alumno", editar_alumno).pack(anchor="e", padx=22, pady=(10, 10))
             def guardar_registro_masivo():
                 grupo = grupo_var.get()
-                texto = entrada_nombres.get("1.0", tk.END)
-                nuevos = []
-                for linea in texto.splitlines():
-                    nombre = " ".join(linea.strip().split())
-                    if nombre and nombre.casefold() not in {x.casefold() for x in grupos.get(grupo, [])} and nombre.casefold() not in {x.casefold() for x in nuevos}:
-                        nuevos.append(nombre)
-                if not nuevos:
-                    messagebox.showwarning("Sin nombres nuevos", "Escribe al menos un nombre que todavía no esté registrado en este grupo.")
-                    return
-                grupos.setdefault(grupo, []).extend(nuevos)
-                GRUPOS_ESCOLARES[grupo] = list(grupos[grupo])
-                for nombre in nuevos:
-                    registros[(grupo, nombre)] = "Sin registro"
-                alumnos[:] = [nombre for lista in grupos.values() for nombre in lista]
-                guardar_datos()
-                entrada_nombres.delete("1.0", tk.END)
-                actualizar_tabla()
-                messagebox.showinfo("Registro completado", f"Se registraron {len(nuevos)} alumnos en {grupo}.")
+                nombre = " ".join(entrada_alumno.get().strip().split())
+                tutor = entrada_tutor.get().strip()
+                telefono = entrada_tel.get().strip()
 
+                if nombre == "Nombre del alumno":
+                    nombre = ""
+                if tutor == "Nombre del tutor":
+                    tutor = ""
+                if telefono == "Teléfono del tutor":
+                    telefono = ""
+
+                if not nombre:
+                    messagebox.showwarning("Sin nombre", "Escribe el nombre del alumno.")
+                    return
+
+                grupos_db = ejecutar_consulta("SELECT id_grupo,grado,grupo FROM grupos", obtener=True) or []
+                id_grupo = None
+                for g in grupos_db:
+                    n = next((n for n, nom in GRADOS_DB.items() if nom.lower() == str(g["grado"]).lower()), None)
+                    etiqueta_grupo = f"{n}° {g['grupo']}" if n else f"{g['grado']} {g['grupo']}"
+                    if etiqueta_grupo == grupo:
+                        id_grupo = g["id_grupo"]
+                        break
+
+                existente = ejecutar_consulta("SELECT id_alumno FROM alumnos WHERE nombre_completo=%s AND id_grupo=%s", (nombre, id_grupo), obtener=True) or []
+                if existente:
+                    ejecutar_consulta("UPDATE alumnos SET tutor_nombre=%s, tutor_telefono=%s WHERE id_alumno=%s", (tutor, telefono, existente[0]["id_alumno"]))
+                else:
+                    import hashlib, re
+                    clave = re.sub(r"[^A-Za-z0-9]", "", nombre.upper())[:12] or "ALUMNO"
+                    matricula = f"{id_grupo:02d}-{clave}-{hashlib.sha1(nombre.encode('utf-8')).hexdigest()[:6].upper()}"
+                    ejecutar_consulta("INSERT INTO alumnos (matricula,nombre_completo,id_grupo,tutor_nombre,tutor_telefono) VALUES (%s,%s,%s,%s,%s)", (matricula, nombre, id_grupo, tutor, telefono))
+
+                entrada_alumno.delete(0, tk.END)
+                entrada_tutor.delete(0, tk.END)
+                entrada_tel.delete(0, tk.END)
             selector.bind("<<ComboboxSelected>>", actualizar_tabla)
             boton_padre(tarjeta, "Guardar alumnos", guardar_registro_masivo).pack(anchor="e", padx=16, pady=(0, 15))
             actualizar_tabla()
+                
 
     def mostrar_alertas():
             limpiar_panel()
